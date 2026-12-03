@@ -1,0 +1,45 @@
+module day03
+
+import std.alloc
+import std.collections
+import std.io
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
+  let grid, _ = input.trim().split_da(allocator, "\n")
+  let grid = grid.as_slice()
+
+  let height = len(grid)
+  let width = len(grid[0])
+
+  let mut squares: u64 = 0
+  let mut rotated_squares: u64 = 0
+
+  for y in 0..height {
+    for x in 0..width {
+      if grid[y][x] != '#' {
+        continue
+      }
+
+      let max_dx = min(width - x, height - y)
+
+      for dx in 1..max_dx {
+        let max_dy = min(x + 1, height - y - dx)
+
+        for dy in 0..max_dy {
+          if grid[y + dy][x + dx] == '#' &&
+             grid[y + dx][x - dy] == '#' &&
+             grid[y + dy + dx][x + dx - dy] == '#' {
+            if dy == 0 {
+              squares += 1
+            } else {
+              rotated_squares += 1
+            }
+          }
+        }
+      }
+    }
+  }
+
+  std.io.println("Part One: {}", squares)
+  std.io.println("Part Two: {}", squares + rotated_squares)
+}
