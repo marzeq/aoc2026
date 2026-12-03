@@ -1,15 +1,10 @@
-module main
+module day01
 
-import std.os
-import std.fs
 import std.alloc
 import std.collections
 import std.io
 
-let main() {
-  let mut arena = std.alloc.Arena.init()
-  let allocator = arena.as_allocator()
-  let input = $embed("../input.txt").(str)
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
   let lines, ok = input.split_da(allocator, "\n")
   assert(ok, "Failed to split input into lines")
   let filtered, ok = lines.filter(|line| => len(line.trim()) > 0)

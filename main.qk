@@ -1,0 +1,64 @@
+module main
+
+import day01
+import std.alloc
+import std.collections
+import std.fs
+import std.io
+import std.os
+import std.strings
+
+let main() {
+  let mut arena = std.alloc.Arena.init()
+  defer arena.deinit()
+  let allocator = arena.as_allocator()
+
+  if len(std.os.args) < 2 || len(std.os.args) > 3 {
+    std.io.eprintln("Usage: {} <day> [input path]", std.os.args[0])
+    std.os.exit(1)
+  }
+
+  let day, valid = std.os.args[1].to_u8()
+  if !valid || day == 0 || day > 25 {
+    std.io.eprintln("Day must be a number from 1 to 25")
+    std.os.exit(1)
+  }
+
+  let mut solvers = std.collections.HashMap(
+    u8,
+    *(*mut dyn std.alloc.Allocator, str): void,
+  ).init(allocator)
+  let _, registered = solvers.insert(1, day01.solve)
+  assert(registered, "Failed to register day 1")
+
+  let solve, found = solvers.get(day)
+  if !found {
+    std.io.eprintln("Day {} is not implemented", day)
+    std.os.exit(1)
+  }
+
+  let mut default_path = std.strings.StringBuilder.init(allocator)
+  let writer = default_path.&mut.(*mut dyn std.io.Writer)
+  let formatted = if day < 10 {
+    std.io.wprint(writer, "day0{}/input.txt", day)
+  } else {
+    std.io.wprint(writer, "day{}/input.txt", day)
+  }
+  if formatted.is_err() {
+    std.io.eprintln("Failed to construct input path: {}", formatted.unwrap_err())
+    std.os.exit(1)
+  }
+
+  let input_path: str = if len(std.os.args) == 3 {
+    std.os.args[2]
+  } else {
+    default_path.as_str()
+  }
+  let input = std.fs.read_file(allocator, input_path)
+  if input.is_err() {
+    std.io.eprintln("Failed to read '{}': {}", input_path, input.unwrap_err())
+    std.os.exit(1)
+  }
+
+  solve(allocator, input.unwrap().as_str())
+}
