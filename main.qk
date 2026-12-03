@@ -78,6 +78,8 @@ let main() {
 
   let input = input.unwrap().as_str()
 
+  assert(len(input) > 0, "Input file is empty")
+
   let input = if input[len(input) - 1] == '\n' {
     input[0:len(input) - 1]
   } else {
