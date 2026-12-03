@@ -1,0 +1,53 @@
+module day02
+
+import std.alloc
+import std.collections
+import std.io
+
+let color_position(color: u8): u8 =
+  match color {
+    'r' => 0,
+    'o' => 1,
+    'y' => 2,
+    'g' => 3,
+    'b' => 4,
+    'v' => 5,
+    _ => panic("Invalid color"),
+  }
+
+pub let solve(_: *mut dyn std.alloc.Allocator, input: str): void {
+  let mut position: u8 = 0
+  let mut distance: u64 = 0
+  let mut counts: [6]u64 = [0; 6]
+
+  for color in input {
+    let color_pos = color_position(color)
+    let distance_took = (color_pos + 11 - position) % 6 + 1
+
+    distance += distance_took.(u64)
+    position = color_pos
+    counts[color_pos] += 1
+  }
+
+  std.io.println("Part One: {}", distance)
+
+  position = 0
+  distance = 0
+
+  let iterator: [6]u8 = [0, 5, 4, 3, 2, 1]
+
+  for color_pos in iterator {
+    let count = counts[color_pos]
+
+    if count == 0 {
+      continue
+    }
+
+    let distance_took = (color_pos + 11 - position) % 6 + 1
+
+    distance += distance_took.(u64) + (count - 1) * 6
+    position = color_pos
+  }
+
+  std.io.println("Part Two: {}", distance)
+}

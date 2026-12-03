@@ -1,12 +1,29 @@
 module main
 
-import day01
-import std.alloc
-import std.collections
-import std.fs
-import std.io
-import std.os
-import std.strings
+import (
+  std.alloc
+  std.collections
+  std.fs
+  std.io
+  std.os
+  std.strings
+)
+
+import (
+  day01
+  day02
+)
+
+let SolveFunc = *(*mut dyn std.alloc.Allocator, str): void
+let SolversMap = std.collections.HashMap(u8, SolveFunc)
+
+let register_day(solvers: *mut SolversMap, day: u8, solve: SolveFunc): void {
+  let _, registered = solvers.insert(day, solve)
+  if !registered {
+    std.io.eprintln("Failed to register day {} solver", day)
+    std.os.exit(1)
+  }
+}
 
 let main() {
   let mut arena = std.alloc.Arena.init()
@@ -24,12 +41,9 @@ let main() {
     std.os.exit(1)
   }
 
-  let mut solvers = std.collections.HashMap(
-    u8,
-    *(*mut dyn std.alloc.Allocator, str): void,
-  ).init(allocator)
-  let _, registered = solvers.insert(1, day01.solve)
-  assert(registered, "Failed to register day 1")
+  let mut solvers = SolversMap.init(allocator)
+  register_day(solvers.&mut, 1, day01.solve)
+  register_day(solvers.&mut, 2, day02.solve)
 
   let solve, found = solvers.get(day)
   if !found {
@@ -38,11 +52,11 @@ let main() {
   }
 
   let mut default_path = std.strings.StringBuilder.init(allocator)
-  let writer = default_path.&mut.(*mut dyn std.io.Writer)
+  let sbref = default_path.&mut
   let formatted = if day < 10 {
-    std.io.wprint(writer, "day0{}/input.txt", day)
+    std.io.sbprint(sbref, "day0{}/input.txt", day)
   } else {
-    std.io.wprint(writer, "day{}/input.txt", day)
+    std.io.sbprint(sbref, "day{}/input.txt", day)
   }
   if formatted.is_err() {
     std.io.eprintln("Failed to construct input path: {}", formatted.unwrap_err())
@@ -60,5 +74,13 @@ let main() {
     std.os.exit(1)
   }
 
-  solve(allocator, input.unwrap().as_str())
+  let input = input.unwrap().as_str()
+
+  let input = if input[len(input) - 1] == '\n' {
+    input[0:len(input) - 1]
+  } else {
+    input
+  }
+
+  solve(allocator, input)
 }

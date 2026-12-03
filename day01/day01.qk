@@ -5,17 +5,13 @@ import std.collections
 import std.io
 
 pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
-  let lines, ok = input.split_da(allocator, "\n")
-  assert(ok, "Failed to split input into lines")
-  let filtered, ok = lines.filter(|line| => len(line.trim()) > 0)
-  assert(ok, "Failed to filter lines")
-  let numbers, ok = filtered.map(|line| => {
+  let lines, _ = input.split_da(allocator, "\n")
+  let filtered, _ = lines.filter(|line| => len(line.trim()) > 0)
+  let numbers, _ = filtered.map(|line| => {
     let trimmed = line.trim()
-    let number, ok = trimmed.to_u16()
-    assert(ok, "Failed to convert line to number")
+    let number, _ = trimmed.to_u16()
     return number
   })
-  assert(ok, "Failed to convert lines to numbers")
 
   let mut map = std.collections.HashMap(u16, u64).init(allocator)
 
@@ -27,11 +23,9 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
       got + 1
     }
 
-    let _, success = map.insert(number, to_insert)
-    assert(success, "Failed to insert into map")
+    map.insert(number, to_insert)
   }
   
-  // find top 3 occurrences
   let mut top_3: [3][2]u64 = [[0, 0], [0, 0], [0, 0]]
 
   for key, value in map {
@@ -55,7 +49,7 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
     product *= elem[0]
   }
 
-  std.io.println("Top 3: {}", product)
+  std.io.println("Part 1: {}", product)
 
   let mut bottom_3: [3][2]u64 = [[0, 0], [0, 0], [0, 0]]
 
@@ -80,5 +74,5 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
     product *= elem[0]
   }
 
-  std.io.println("Bottom 3: {}", product)
+  std.io.println("Part 2: {}", product)
 }
