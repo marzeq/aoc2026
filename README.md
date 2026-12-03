@@ -10,7 +10,7 @@ From this directory:
 qkc run . (day number)
 ```
 
-Or explictly specify the input file:
+Or explicitly specify the input file:
 
 ```bash
 qkc run . (day number) (path to input file)
