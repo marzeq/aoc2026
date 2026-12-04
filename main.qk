@@ -13,6 +13,7 @@ import (
   day01
   day02
   day03
+  day04
 )
 
 let SolveFunc = *(*mut dyn std.alloc.Allocator, str): void
@@ -46,6 +47,7 @@ let main() {
   register_day(solvers.&mut, 1, day01.solve)
   register_day(solvers.&mut, 2, day02.solve)
   register_day(solvers.&mut, 3, day03.solve)
+  register_day(solvers.&mut, 4, day04.solve)
 
   let solve, found = solvers.get(day)
   if !found {

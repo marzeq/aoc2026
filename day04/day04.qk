@@ -1,0 +1,62 @@
+module day04
+
+import std.alloc
+import std.collections
+import std.strings
+import std.io
+
+let shortest_instructions(line: str): usz {
+  for k in 1..len(line) + 1 {
+    let mut valid = true
+
+    for i in 0..k {
+      if !valid {
+        break
+      }
+
+      let mut colour_needed = '?'
+      
+
+      for let mut j = i; j < len(line); j += k {
+        let colour = line[j]
+
+        if colour != '?' {
+          if colour_needed == '?' {
+            colour_needed = colour
+          } else if colour_needed != colour {
+            valid = false
+            break
+          }
+        }
+      }
+    }
+
+    if valid {
+      return k
+    }
+  }
+
+  panic("No valid instructions found")
+}
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
+  let lines, _ = input.split_da(allocator, "\n")
+
+  let mut total: usz = 0
+
+  for line in lines {
+    total += shortest_instructions(line)
+  }
+
+  std.io.println("Part 1: {}", total)
+
+  let mut line = std.strings.StringBuilder.init(allocator)
+
+  for l in lines {
+    line.append(l.([]u8))
+  }
+
+  let line = line.as_str()
+
+  std.io.println("Part 2: {}", shortest_instructions(line))
+}
