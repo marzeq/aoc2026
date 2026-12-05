@@ -1,0 +1,188 @@
+module day05
+
+import std.alloc
+import std.collections
+import std.io
+
+let Operation = union(@auto) {
+  Append(number: u8),
+  Multiply(number: u8),
+  Divide(number: u8),
+  Replace(old: u8, new: u8),
+  Octal,
+  Backspace,
+
+  
+  let format(self, writer: *mut dyn std.io.Writer) =
+    match self {
+      .Append(number) => std.io.wprint(writer, "{}", number),
+      .Multiply(number) => std.io.wprint(writer, "*{}", number),
+      .Divide(number) => std.io.wprint(writer, "/{}", number),
+      .Replace(old, new) => std.io.wprint(writer, "{}->{}", old, new),
+      .Octal => std.io.wprint(writer, "oct"),
+      .Backspace => std.io.wprint(writer, "bksp"),
+    }
+}
+
+let apply(mut value: usz, op: Operation): usz {
+  match op {
+    .Append(number) => {
+      return value * 10 + number
+    },
+    .Multiply(number) => {
+      return value * number
+    },
+    .Divide(number) => {
+      return value / number
+    },
+    .Replace(old, new) => {
+      if value == 0 {
+        return if old == 0 { new } else { 0 }
+      }
+
+      let mut result: usz = 0
+      let mut multiplier: usz = 1
+
+      for value > 0 {
+        let digit = value % 10
+
+        let replacement = if digit == old {
+          new
+        } else {
+          digit
+        }
+
+        result += replacement * multiplier
+        multiplier *= 10
+        value /= 10
+      }
+
+      return result
+    },
+    .Octal => {
+      return to_octal(value)
+    },
+    .Backspace => {
+      return value / 10
+    },
+  }
+}
+
+let parse_op(op: str): Operation {
+  if op.eq("oct") {
+    return .Octal
+  } else if op.eq("bksp") {
+    return .Backspace
+  } else if op.starts_with("/") {
+    let num_str = op[1:]
+    let parsed, ok = num_str.to_u8()
+    assert(ok, "Invalid operation, expected number after /")
+    return .Divide(parsed)
+  } else if op.starts_with("*") {
+    let num_str = op[1:]
+    let parsed, ok = num_str.to_u8()
+    assert(ok, "Invalid operation, expected number after *")
+    return .Multiply(parsed)
+  } else if op.contains("->") {
+    let left, right = op.split("->")
+    let old, ok1 = left.to_u8()
+    let new, ok2 = right.to_u8()
+    assert(ok1 && ok2, "Invalid operation, expected two numbers separated by ->")
+    return .Replace(old, new)
+  } else {
+    let parsed, ok = op.to_u8()
+    assert(ok, "Invalid operation, expected number")
+    return .Append(parsed)
+  }
+}
+
+let get_operations(allocator: *mut dyn std.alloc.Allocator, mut line: str): []Operation {
+  let mut da = std.collections.DynamicArray(Operation).init(allocator)
+
+  for len(line) > 0 {
+    let start, found = line.find("[")
+    assert(found, "Invalid line, found no [ despite len(line) > 0.")
+    let end, found = line.find("]")
+    assert(found, "Invalid line, found no ] despite len(line) > 0.")
+
+    // get everything between the brackets
+    let op_str = line[start + 1:end]
+    let op = parse_op(op_str)
+
+    da.append(op)
+
+    // remove the operation from the line
+    line = line[end + 1:]
+  }
+
+  return da.as_slice()
+}
+
+let to_octal(mut n: usz): usz {
+  let mut result: usz = 0
+  let mut multiplier: usz = 1
+
+  for n > 0 {
+    let digit = n % 8
+    result += digit * multiplier
+    multiplier *= 10
+    n /= 8
+  }
+
+  return result
+}
+
+let search(
+  allocator: *mut dyn std.alloc.Allocator,
+  operations: []Operation,
+  max_presses: usz,
+  max_value: usz
+): usz {
+  let mut possible = std.collections.HashMap(usz, Unit).init(allocator)
+
+  let mut queue = std.collections.DynamicArray(usz).init(allocator)
+
+  possible.insert(0, .{})
+  queue.append(0)
+
+  let mut sum: usz = 0
+  let mut index: usz = 0
+  let mut depth: usz = 0
+
+  for index < queue.length() && depth < max_presses {
+    let end = queue.length()
+
+    for index < end {
+      let value = queue.get(index)
+      index += 1
+
+      for op in operations {
+        let result = apply(value, op)
+
+        if result > max_value || possible.contains(result) {
+          continue
+        }
+
+        let _, ok = possible.insert(result, .{})
+        assert(ok, "Failed to insert into hash map")
+
+        queue.append(result)
+        sum += result
+      }
+    }
+
+    depth += 1
+  }
+
+  return sum
+}
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
+  let operations = get_operations(allocator, input.trim())
+
+  let p1 = search(allocator, operations, 3, ~(0.(usz))) // ~(0.(usz)) yields maximum value for usz
+  let p2 = search(allocator, operations, 10000, 9999)
+
+  std.io.println("Part 1: {}", p1)
+  std.io.println("Part 2: {}", p2)
+}
