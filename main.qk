@@ -7,6 +7,8 @@ import (
   std.io
   std.os
   std.strings
+
+  core.build
 )
 
 import (
@@ -14,6 +16,7 @@ import (
   day02
   day03
   day04
+  // generated day imports
 )
 
 let SolveFunc = *(*mut dyn std.alloc.Allocator, str): void
@@ -27,66 +30,195 @@ let register_day(solvers: *mut SolversMap, day: u8, solve: SolveFunc): void {
   }
 }
 
-let main() {
+let create_day(day: u8) {
+  let mut arena = std.alloc.Arena.init()
+  defer arena.deinit()
+  let allocator = arena.as_allocator()
+  let mut path = std.fs.current_directory(allocator).unwrap()
+
+  let mut sb = std.strings.StringBuilder.init(allocator)
+  let sbref = sb.&mut
+  if day < 10 { std.io.sbprint(sbref, "day0{}", day) }
+  else { std.io.sbprint(sbref, "day{}", day) }
+
+  path.push(sb.as_str())
+
+  path.create_directory(true, false).unwrap() // ok if exists, non recursive
+
+  sb.append(".qk".([]u8))
+
+  path.push(sb.as_str())
+
+  sb.clear()
+
+  if day < 10 { std.io.sbprint(sbref, "module day0{}", day) }
+  else { std.io.sbprint(sbref, "module day{}", day) }
+  std.io.sbprint(sbref, "\n\nimport std.alloc\n\n")
+  std.io.sbprint(sbref, "pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {\n")
+  std.io.sbprint(sbref, "  _ = allocator\n  _ = input\n")
+  std.io.sbprint(sbref, "  // TODO: Implement solution for day {}\n", day)
+  std.io.sbprint(sbref, "}\n")
+
+  let file_contents = sb.as_str()
+
+  path.write_file(file_contents.([]u8)).unwrap()
+
+  sb.clear()
+
+  let mut path = std.fs.current_directory(allocator).unwrap()
+  if day < 10 { std.io.sbprint(sbref, "day0{}", day) }
+  else { std.io.sbprint(sbref, "day{}", day) }
+  path.push(sb.as_str())
+  path.push("input.txt")
+
+  path.write_file("".([]u8)).unwrap()
+}
+
+let register_generated_day(day: u8, allocator: *mut dyn std.alloc.Allocator): void {
+  let original = std.fs.read_file(allocator, "main.qk").unwrap()
+  let mut contents = original.as_str()
+
+  let mut name = std.strings.StringBuilder.init(allocator)
+  if day < 10 { std.io.sbprint(name.&mut, "day0{}", day) }
+  else { std.io.sbprint(name.&mut, "day{}", day) }
+  let mut import_line = std.strings.StringBuilder.init(allocator)
+  std.io.sbprint(import_line.&mut, "  {}\n", name.as_str())
+  let mut registration_line = std.strings.StringBuilder.init(allocator)
+  std.io.sbprint(registration_line.&mut, "    register_day(solvers.&mut, {}, {}.solve)\n", day, name.as_str())
+
+  let import_marker = "  // generated day imports\n"
+  let registration_marker = "    // generated day registrations\n"
+  if !contents.contains(import_marker) || !contents.contains(registration_marker) {
+    std.io.eprintln("main.qk is missing generated day markers")
+    std.os.exit(1)
+  }
+
+  let mut imports = std.strings.StringBuilder.init(allocator)
+  if !contents.contains(import_line.as_str()) {
+    let mut replacement = std.strings.StringBuilder.init(allocator)
+    replacement.append(import_line.as_str().([]u8))
+    replacement.append(import_marker.([]u8))
+    let updated, ok = std.strings.replace(allocator, contents, import_marker, replacement.as_str())
+    if !ok { std.io.eprintln("Failed to update main.qk imports"); std.os.exit(1) }
+    imports = updated
+    contents = imports.as_str()
+  }
+
+  let mut registrations = std.strings.StringBuilder.init(allocator)
+  if !contents.contains(registration_line.as_str()) {
+    let mut replacement = std.strings.StringBuilder.init(allocator)
+    replacement.append(registration_line.as_str().([]u8))
+    replacement.append(registration_marker.([]u8))
+    let updated, ok = std.strings.replace(allocator, contents, registration_marker, replacement.as_str())
+    if !ok { std.io.eprintln("Failed to update main.qk registrations"); std.os.exit(1) }
+    registrations = updated
+    contents = registrations.as_str()
+  }
+
+  let temporary = "main.qk.generated.tmp"
+  std.fs.write_file(temporary, contents.([]u8)).unwrap()
+  std.fs.rename(temporary, "main.qk").unwrap()
+}
+
+let check_if_day_exists(day: u8): bool {
+  let mut arena = std.alloc.Arena.init()
+  defer arena.deinit()
+  let allocator = arena.as_allocator()
+  let mut path = std.fs.current_directory(allocator).unwrap()
+
+  let mut sb = std.strings.StringBuilder.init(allocator)
+  let sbref = sb.&mut
+  if day < 10 { std.io.sbprint(sbref, "day0{}", day) }
+  else { std.io.sbprint(sbref, "day{}", day) }
+
+  path.push(sb.as_str())
+
+  let result = path.is_directory()
+  return result.is_ok() && result.unwrap()
+}
+
+let shared_main() {
   let mut arena = std.alloc.Arena.init()
   defer arena.deinit()
   let allocator = arena.as_allocator()
 
-  if len(std.os.args) < 2 || len(std.os.args) > 3 {
-    std.io.eprintln("Usage: {} <day> [input path]", std.os.args[0])
+  let args = $if core.build.context == .Runtime {
+    std.os.args
+  } else {
+    core.build.args
+  }
+
+  if len(args) < 2 || len(args) > 3 {
+    std.io.eprintln("Provide day number and an optional input file path")
     std.os.exit(1)
   }
 
-  let day, valid = std.os.args[1].to_u8()
+  let day, valid = args[1].to_u8()
   if !valid || day == 0 || day > 25 {
     std.io.eprintln("Day must be a number from 1 to 25")
     std.os.exit(1)
   }
 
-  let mut solvers = SolversMap.init(allocator)
-  register_day(solvers.&mut, 1, day01.solve)
-  register_day(solvers.&mut, 2, day02.solve)
-  register_day(solvers.&mut, 3, day03.solve)
-  register_day(solvers.&mut, 4, day04.solve)
+  $if core.build.context == .Runtime {  
+    let mut solvers = SolversMap.init(allocator)
+    register_day(solvers.&mut, 1, day01.solve)
+    register_day(solvers.&mut, 2, day02.solve)
+    register_day(solvers.&mut, 3, day03.solve)
+    register_day(solvers.&mut, 4, day04.solve)
+    // generated day registrations
 
-  let solve, found = solvers.get(day)
-  if !found {
-    std.io.eprintln("Day {} is not implemented", day)
-    std.os.exit(1)
-  }
+    let solve, found = solvers.get(day)
+    if !found {
+      if !check_if_day_exists(day) { create_day(day) }
+      register_generated_day(day, allocator)
+      std.io.println("Day {} template is ready. Implement the solve function.", day)
+      std.os.exit(0)
+    }
 
-  let mut default_path = std.strings.StringBuilder.init(allocator)
-  let sbref = default_path.&mut
-  let formatted = if day < 10 {
-    std.io.sbprint(sbref, "day0{}/input.txt", day)
+    let mut default_path = std.strings.StringBuilder.init(allocator)
+    let sbref = default_path.&mut
+    let formatted = if day < 10 {
+      std.io.sbprint(sbref, "day0{}/input.txt", day)
+    } else {
+      std.io.sbprint(sbref, "day{}/input.txt", day)
+    }
+    if formatted.is_err() {
+      std.io.eprintln("Failed to construct input path: {}", formatted.unwrap_err())
+      std.os.exit(1)
+    }
+
+    let input_path: str = if len(args) == 3 {
+      args[2]
+    } else {
+      default_path.as_str()
+    }
+    let input = std.fs.read_file(allocator, input_path)
+    if input.is_err() {
+      std.io.eprintln("Failed to read '{}': {}", input_path, input.unwrap_err())
+      std.os.exit(1)
+    }
+
+    let input = input.unwrap().as_str()
+
+    assert(len(input) > 0, "Input file is empty")
+
+    let input = if input[len(input) - 1] == '\n' {
+      input[0:len(input) - 1]
+    } else {
+      input
+    }
+
+    solve(allocator, input)
   } else {
-    std.io.sbprint(sbref, "day{}/input.txt", day)
+    if !check_if_day_exists(day) {
+      create_day(day)
+      std.io.println("Created day {} template. Register it in main.qk and implement the solve function.", day)
+    } else {
+      std.io.println("Day {} already exists", day)
+    }
   }
-  if formatted.is_err() {
-    std.io.eprintln("Failed to construct input path: {}", formatted.unwrap_err())
-    std.os.exit(1)
-  }
+}
 
-  let input_path: str = if len(std.os.args) == 3 {
-    std.os.args[2]
-  } else {
-    default_path.as_str()
-  }
-  let input = std.fs.read_file(allocator, input_path)
-  if input.is_err() {
-    std.io.eprintln("Failed to read '{}': {}", input_path, input.unwrap_err())
-    std.os.exit(1)
-  }
-
-  let input = input.unwrap().as_str()
-
-  assert(len(input) > 0, "Input file is empty")
-
-  let input = if input[len(input) - 1] == '\n' {
-    input[0:len(input) - 1]
-  } else {
-    input
-  }
-
-  solve(allocator, input)
+let main() {
+  shared_main()
 }
