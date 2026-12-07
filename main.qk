@@ -18,7 +18,8 @@ import (
   day04
   day05
   day06
-  // generated day imports
+  day07
+  // MARKER(generated day imports)
 )
 
 let SolveFunc = *(*mut dyn std.alloc.Allocator, str): void
@@ -88,8 +89,8 @@ let register_generated_day(day: u8, allocator: *mut dyn std.alloc.Allocator): vo
   let mut registration_line = std.strings.StringBuilder.init(allocator)
   std.io.sbprint(registration_line.&mut, "    register_day(solvers.&mut, {}, {}.solve)\n", day, name.as_str())
 
-  let import_marker = "  // generated day imports\n"
-  let registration_marker = "    // generated day registrations\n"
+  let import_marker = "  // MARKER(generated day imports)\n"
+  let registration_marker = "    // MARKER(generated day registrations)\n"
   if !contents.contains(import_marker) || !contents.contains(registration_marker) {
     std.io.eprintln("main.qk is missing generated day markers")
     std.os.exit(1)
@@ -169,7 +170,8 @@ let shared_main() {
     register_day(solvers.&mut, 4, day04.solve)
     register_day(solvers.&mut, 5, day05.solve)
     register_day(solvers.&mut, 6, day06.solve)
-    // generated day registrations
+    register_day(solvers.&mut, 7, day07.solve)
+    // MARKER(generated day registrations)
 
     let solve, found = solvers.get(day)
     if !found {

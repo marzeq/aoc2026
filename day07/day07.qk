@@ -1,0 +1,301 @@
+module day07
+
+import std.alloc
+import std.collections
+import std.io
+
+let Vec2 = struct {
+  x: i32
+  y: i32
+}
+
+let Location = union(@auto) {
+  Absolute(at: Vec2),
+  Relative(vector: Vec2, from: str),
+  Between(from: str, to: str),
+}
+
+let Entry = struct {
+  name: str
+  location: Location
+}
+
+let IndicesMap = std.collections.HashMap(str, usz)
+
+let EPS: f64 = 0.000000001
+
+let abs(value: f64): f64 =
+  if value < 0.0 { -value } else { value }
+
+let round(value: f64): i32 =
+  if value < 0.0 {
+    (value - 0.5).(i32)
+  } else {
+    (value + 0.5).(i32)
+  }
+
+let Matrix = struct {
+  data: []mut f64
+  rows: usz
+  cols: usz
+
+  let init(allocator: *mut dyn std.alloc.Allocator, rows: usz, cols: usz): Matrix {
+    let mut storage = std.collections.DynamicArray(f64).init(allocator)
+    storage.ensure_capacity(rows * cols)
+
+    for let mut i: usz = 0; i < rows * cols; i += 1 {
+      storage.append(0.0)
+    }
+
+    return .{
+      data=storage.as_mut_slice(),
+      rows=rows,
+      cols=cols,
+    }
+  }
+
+  let get(*mut self, row: usz, col: usz): f64 =
+    self.data[row * self.cols + col]
+
+  let set(*mut self, row: usz, col: usz, value: f64): void {
+    self.data[row * self.cols + col] = value
+  }
+
+  let add(*mut self, row: usz, col: usz, value: f64): void {
+    self.data[row * self.cols + col] += value
+  }
+
+  let swap_rows(*mut self, a: usz, b: usz): void {
+    if a == b {
+      return
+    }
+
+    for let mut col: usz = 0; col < self.cols; col += 1 {
+      let tmp = self.get(a, col)
+      self.set(a, col, self.get(b, col))
+      self.set(b, col, tmp)
+    }
+  }
+}
+
+let parse_vec2(coords: str): Vec2 {
+  let xs, ys = coords.split(",")
+  let x, _ = xs.trim().to_i32()
+  let y, _ = ys.trim().to_i32()
+
+  return .{x=x, y=y}
+}
+
+let parse_line(line: str): Entry {
+  let name, rest = line.split(" ")
+
+  let location: Location = if rest.starts_with("is at") {
+    .Absolute(parse_vec2(rest[6:].trim()))
+  } else if rest.starts_with("is between") {
+    let from, to = rest[11:].trim().split(" and ")
+    .Between(from.trim(), to.trim())
+  } else if rest.starts_with("is") {
+    let vector, from = rest[3:].trim().split(" from ")
+    .Relative(parse_vec2(vector), from.trim())
+  } else {
+    panic("Invalid input")
+  }
+
+  return .{name=name, location=location}
+}
+
+let parse(allocator: *mut dyn std.alloc.Allocator, input: str) {
+  let mut entries = std.collections.DynamicArray(Entry).init(allocator)
+  let mut current = input
+
+  for len(current) > 0 {
+    let line, rest = current.split("\n")
+    current = rest
+
+    let line = line.trim()
+    if len(line) > 0 {
+      entries.append(parse_line(line))
+    }
+  }
+
+  return entries.as_slice()
+}
+
+let index_of(indices: *mut IndicesMap, name: str): usz {
+  let index, found = indices.get(name)
+  if found {
+    return index
+  }
+
+  let index = indices.length()
+  indices.insert(name, index)
+
+  return index
+}
+
+let build_indices(
+  allocator: *mut dyn std.alloc.Allocator,
+  entries: []Entry
+): IndicesMap {
+  let mut indices = IndicesMap.init(allocator)
+
+  for entry in entries {
+    index_of(indices.&mut, entry.name)
+
+    match entry.location {
+      .Absolute(_) => {},
+      .Relative(_, from) => {
+        index_of(indices.&mut, from)
+      },
+      .Between(from, to) => {
+        index_of(indices.&mut, from)
+        index_of(indices.&mut, to)
+      }
+    }
+  }
+
+  return indices
+}
+
+let build_matrix(
+  allocator: *mut dyn std.alloc.Allocator,
+  entries: []Entry,
+  indices: IndicesMap
+): Matrix {
+  let n = indices.length()
+  let mut matrix = Matrix.init(allocator, len(entries), n + 2)
+
+  for let mut row: usz = 0; row < len(entries); row += 1 {
+    let entry = entries[row]
+    let p, _ = indices.get(entry.name)
+
+    match entry.location {
+      .Absolute(at) => {
+        matrix.add(row, p, 1.0)
+        matrix.set(row, n, at.x.(f64))
+        matrix.set(row, n + 1, at.y.(f64))
+      },
+      .Relative(vector, from) => {
+        let a, _ = indices.get(from)
+
+        matrix.add(row, p, 1.0)
+        matrix.add(row, a, -1.0)
+        matrix.set(row, n, vector.x.(f64))
+        matrix.set(row, n + 1, vector.y.(f64))
+      },
+      .Between(from, to) => {
+        let a, _ = indices.get(from)
+        let b, _ = indices.get(to)
+
+        matrix.add(row, p, 2.0)
+        matrix.add(row, a, -1.0)
+        matrix.add(row, b, -1.0)
+      }
+    }
+  }
+
+  return matrix
+}
+
+let eliminate(matrix: *mut Matrix): void {
+  let n = matrix.cols - 2
+  let mut pivot_row: usz = 0
+
+  for let mut col: usz = 0; col < n; col += 1 {
+    if pivot_row >= matrix.rows {
+      break
+    }
+
+    let mut best = pivot_row
+
+    for let mut row = pivot_row + 1; row < matrix.rows; row += 1 {
+      if abs(matrix.get(row, col)) > abs(matrix.get(best, col)) {
+        best = row
+      }
+    }
+
+    if abs(matrix.get(best, col)) < EPS {
+      continue
+    }
+
+    matrix.swap_rows(pivot_row, best)
+
+    let pivot = matrix.get(pivot_row, col)
+
+    for let mut j = col; j < matrix.cols; j += 1 {
+      matrix.set(pivot_row, j, matrix.get(pivot_row, j) / pivot)
+    }
+
+    for let mut row: usz = 0; row < matrix.rows; row += 1 {
+      if row == pivot_row {
+        continue
+      }
+
+      let factor = matrix.get(row, col)
+
+      if abs(factor) < EPS {
+        continue
+      }
+
+      for let mut j = col + 1; j < matrix.cols; j += 1 {
+        matrix.set(row, j,
+          matrix.get(row, j) - factor * matrix.get(pivot_row, j)
+        )
+      }
+
+      matrix.set(row, col, 0.0)
+    }
+
+    pivot_row += 1
+  }
+}
+
+let extract(matrix: *mut Matrix, indices: IndicesMap, name: str): Vec2 {
+  let index, found = indices.get(name)
+  if !found {
+    panic("Unknown location")
+  }
+
+  let n = matrix.cols - 2
+
+  for let mut row: usz = 0; row < matrix.rows; row += 1 {
+    let coefficient = matrix.get(row, index)
+
+    if abs(coefficient) < EPS {
+      continue
+    }
+
+    let mut unique = true
+
+    for let mut col: usz = 0; col < n; col += 1 {
+      if col != index && abs(matrix.get(row, col)) >= EPS {
+        unique = false
+        break
+      }
+    }
+
+    if unique {
+      return .{
+        x=round(matrix.get(row, n) / coefficient),
+        y=round(matrix.get(row, n + 1) / coefficient),
+      }
+    }
+  }
+
+  std.io.println("Cannot uniquely determine: {}", name)
+  panic("Underdetermined location")
+}
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
+  let entries = parse(allocator, input)
+  let indices = build_indices(allocator, entries)
+  let mut matrix = build_matrix(allocator, entries, indices)
+
+  eliminate(matrix.&mut)
+
+  let shovel = extract(matrix.&mut, indices, "SHOVEL")
+  let x = extract(matrix.&mut, indices, "X")
+
+  std.io.println("Part 1: {},{}", shovel.x, shovel.y)
+  std.io.println("Part 2: {},{}", x.x, x.y)
+}
