@@ -17,6 +17,7 @@ import (
   day03
   day04
   day05
+  day06
   // generated day imports
 )
 
@@ -167,6 +168,7 @@ let shared_main() {
     register_day(solvers.&mut, 3, day03.solve)
     register_day(solvers.&mut, 4, day04.solve)
     register_day(solvers.&mut, 5, day05.solve)
+    register_day(solvers.&mut, 6, day06.solve)
     // generated day registrations
 
     let solve, found = solvers.get(day)

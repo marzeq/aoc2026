@@ -1,0 +1,239 @@
+module day06
+
+// Reconstruct the underlying Cartesian grid from the undirected graph.
+// Choose two adjacent corners as reference points and use BFS distances
+// from both to derive the integer coordinates of every light.
+//
+// Part 1: Conceptually normalise both coordinate axes to [-1, 1],
+// placing the centre at (0, 0). Therefore, the ID at (0, 0)
+// must be the solution after normalisation.
+//
+// Part 2: Test the eight possible grid orientations (four rotations
+// with and without reflection), then calculate a translation that
+// aligns the three reference lights with their specified coordinates.
+// Apply the resulting transformation to light 2026.
+
+import (
+  std.alloc
+  std.collections
+  std.io
+)
+
+let Node = struct {
+  neighbours: [4]usz,
+  degree: usz,
+
+
+  let connect(*mut self, node: usz) {
+    assert(self.degree < 4)
+    self.neighbours[self.degree] = node
+    self.degree += 1
+  }
+}
+
+let Point = struct {
+  x: i32,
+  y: i32,
+}
+
+let orient(p: Point, rotation: usz, flip: bool): Point {
+  let x = if flip { -p.x } else { p.x }
+  let y = p.y
+
+  if rotation == 0 {
+    return Point.{ x=x, y=y }
+  }
+
+  if rotation == 1 {
+    return Point.{ x=-y, y=x }
+  }
+
+  if rotation == 2 {
+    return Point.{ x=-x, y=-y }
+  }
+
+  return Point.{ x=y, y=-x }
+}
+
+let bfs(
+  allocator: *mut dyn std.alloc.Allocator,
+  graph: *std.collections.DynamicArray(Node),
+  start: usz,
+): std.collections.DynamicArray(i32) {
+  let mut distances = std.collections.DynamicArray(i32).init(allocator)
+
+  let mut queue = std.collections.DynamicArray(usz).init(allocator)
+
+  for _ in 0 .. graph.length() {
+    distances.append(-1)
+  }
+
+  let dist = distances.as_mut_slice()
+
+  dist[start] = 0
+  queue.append(start)
+
+  let mut head: usz = 0
+
+  for head < queue.length() {
+    let current = queue.get(head)
+    let node = graph.get(current)
+    head += 1
+
+    for i in 0 .. node.degree {
+      let next = node.neighbours[i]
+
+      if dist[next] != -1 {
+        continue
+      }
+
+      dist[next] = dist[current] + 1
+      queue.append(next)
+    }
+  }
+
+  return distances
+}
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str,) {
+  let mut graph = std.collections.DynamicArray(Node).init(allocator)
+
+  let mut source: usz = 0
+  let mut number: usz = 0
+  let mut has_number = false
+
+  for i in 0 .. = len(input) {
+    let ch = if i == len(input) { '\n' } else { input[i] }
+
+    if ch >= '0' && ch <= '9' {
+      number = number *10 +(ch - '0').(usz)
+      has_number = true
+      continue
+    }
+
+    if !has_number {
+      continue
+    }
+
+    if ch != '-' && ch != ',' && ch != '\n' {
+      continue
+    }
+
+    for graph.length() <= number {
+      graph.append(.{ --- })
+    }
+
+    if ch == '-' {
+      source = number
+    } else {
+      let nodes = graph.as_mut_slice()
+
+      nodes[source].connect(number)
+      nodes[number].connect(source)
+    }
+
+    number = 0
+    has_number = false
+  }
+
+  // Find the four corners.
+  let mut corners = std.collections.DynamicArray(usz).init(allocator)
+
+  for node, i in graph.enumerate() {
+    if node.degree == 2 {
+      corners.append(i)
+    }
+  }
+
+  assert(corners.length() == 4)
+
+  let a = corners.get(0)
+
+  let mut da = bfs(allocator, graph.&, a)
+
+  // Find an adjacent corner.
+  let mut b = corners.get(1)
+
+  for corner in corners {
+    if corner == a {
+      continue
+    }
+
+    if da.get(corner) < da.get(b) {
+      b = corner
+    }
+  }
+
+  let extent = da.get(b)
+
+  let mut db = bfs(allocator, graph.&, b)
+
+  // Reconstruct the coordinates of every node.
+  let mut coordinates = std.collections.DynamicArray(Point).init(allocator)
+
+  for node, i in graph.enumerate() {
+    if node.degree == 0 {
+      coordinates.append(.{ --- })
+      continue
+    }
+
+    let x =(da.get(i) - db.get(i) + extent) / 2
+    let y =(da.get(i) + db.get(i) - extent) / 2
+
+    coordinates.append(.{ x = x, y = y })
+  }
+
+  // Part 1
+
+  for node, i in graph.enumerate() {
+    if node.degree == 0 {
+      continue
+    }
+
+    let p = coordinates.get(i)
+
+    // Normalising a coordinate to [-1, 1] gives 2*x/extent - 1.
+    // At the centre, both normalised coordinates equal zero.
+    // Rearranging gives 2*x == extent, avoiding floating-point arithmetic.
+    if 2 * p.x == extent && 2 * p.y == extent {
+      std.io.println("Part 1: {}", i)
+      break
+    }
+  }
+
+  // Part 2
+
+  let p1 = coordinates.get(1)
+  let p2 = coordinates.get(2)
+  let p3 = coordinates.get(3)
+  let target = coordinates.get(2026)
+
+  for let mut f: usz = 0; f < 2; f += 1 {
+    let flip = f == 1
+
+    for let mut r: usz = 0; r < 4; r += 1 {
+      let q1 = orient(p1, r, flip)
+      let q2 = orient(p2, r, flip)
+      let q3 = orient(p3, r, flip)
+
+      let dx = 47 - q1.x
+      let dy = 30 - q1.y
+
+      if q2.x + dx != 29 || q2.y + dy != 59 {
+        continue
+      }
+
+      if q3.x + dx != 56 || q3.y + dy != 35 {
+        continue
+      }
+
+      let result = orient(target, r, flip)
+
+      std.io.println("Part 2: {},{}", result.x + dx, result.y + dy)
+
+      return
+    }
+  }
+
+  panic("No valid grid orientation found")
+}
