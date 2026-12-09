@@ -1,44 +1,9 @@
 module day07
 
-// The problem essentially comes down to solving a system of linear equations.
-//
-// Instead of following the location instructions one by one and recursively
-// resolving dependencies between locations, we can treat every location as
-// an unknown variable and every instruction as a linear equation relating
-// one or more of these variables.
-//
-// There are three types of instructions:
-//
-// Absolute: P is at V
-//   P = V
-//
-// Relative: P is V from A
-//   P = A + V
-//   P - A = V
-//
-// Between: P is between A and B
-//   P = (A + B) / 2
-//   2P - A - B = 0
-//
-// Since every instruction can be expressed as a linear equation, we can
-// represent the entire input as a system of linear equations.
-//
-// Furthermore, since the equations for the x and y coordinates have
-// identical coefficients and differ only in their right-hand sides,
-// we can solve both systems simultaneously using a single augmented matrix.
-//
-// Given n distinct locations and m instructions, we construct an
-// m x (n + 2) matrix, where each row corresponds to an instruction,
-// the first n columns correspond to the coefficients of the unknown
-// locations, and the last two columns contain the x and y constants.
-//
-// Once we have constructed the matrix, the problem reduces to performing
-// Gauss-Jordan elimination and extracting the coordinates of the
-// requested locations from the resulting matrix.
-//
-// Note that the entire system does not necessarily have a unique solution,
-// since the input may contain unrelated and underdetermined locations.
-// We only need the coordinates of SHOVEL and X to be uniquely determined.
+// Express the spatial instructions as a linear system with two
+// right-hand sides. Use Gauss–Jordan elimination to extract the
+// requested positions without requiring every position to be unique.
+// See notes/day07.pdf for the formulation and determinacy criterion.
 
 import std.alloc
 import std.collections

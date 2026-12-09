@@ -1,30 +1,9 @@
 module day08
 
-// This is a very interesting problem, and it comes down to index
-// manipulation instead of string manipulation.
-//
-// In the naive implementation, at each step n, we append a reversed
-// substring of length n to the existing string.
-//
-// Therefore, the length of the string after the n-th step is
-// L_n = |seed| + 1 + 2 + ... + n
-//     = |seed| + n(n + 1)/2.
-//
-// Since the seed is never modified, we can reason about appended
-// characters independently of the seed by using relative indices:
-// relative = index - |seed|.
-//
-// Let T_n = n(n + 1)/2 denote the total number of appended characters
-// after step n. Then the block appended at step n occupies the
-// relative index range [T_(n-1), T_n).
-//
-// Consequently, for any relative index within that block, its offset
-// from the beginning of the block is
-// offset = relative - T_(n-1).
-//
-// These properties allow us to locate any appended character and
-// determine its position within its block without constructing the string.
-
+// Compute characters directly by locating their appended blocks using
+// triangular numbers and tracing their indices backwards to the seed.
+// This avoids materialising the recursively constructed string.
+// See notes/day08.pdf for the index transformation and its derivation.
 
 import std.alloc
 import std.io
@@ -55,19 +34,13 @@ let parse(input: str): (str, usz, usz) {
   return seed, start, length
 }
 
-// Find at which step n in the naive implementation a character
-// at relative index i would have been appended.
+// Find the step n at which a character at relative index i
+// was appended, satisfying
 //
-// From the properties derived above, we want to find such n that
 // sum_integers(n - 1) <= i < sum_integers(n).
 //
-// Since sum_integers is monotonically increasing, we can use binary
-// search instead of naively iterating through n.
-//
-// Since we do not know the upper bound for n beforehand, we first
-// find it by repeatedly doubling hi until sum_integers(hi) > i.
-// We then perform binary search to find the smallest n for which
-// sum_integers(n) > i, which is exactly the step we are looking for.
+// Use exponential search to establish an upper bound, then
+// binary search to find the smallest n satisfying the inequality.
 let find_block(i: usz): usz {
   let mut lo: usz = 1
   let mut hi: usz = 1
@@ -89,31 +62,11 @@ let find_block(i: usz): usz {
   return lo
 }
 
-// In the naive implementation, we construct the entire string up to index i,
-// even though we are only interested in the character at that index.
-// However, since each step merely copies and reverses a substring of the
-// existing string, every appended character must originate from the seed.
+// Trace the character's index backwards through the appended
+// blocks until it reaches the seed.
 //
-// Instead of constructing the string forwards, we can work backwards
-// by tracing the index of a character to the index it was copied from.
-//
-// Using the properties derived above, we first determine the step n
-// at which the character would have been appended and its offset
-// within the corresponding block.
-//
-// In the naive implementation, at step n, we take the substring
-// [n - 1:n - 1 + n] and reverse it before appending.
-// Without reversal, the original index would simply be n - 1 + offset.
-// However, reversal maps offset to n - 1 - offset, so we get
-// original_index = (n - 1) + (n - 1 - offset)
-//                = 2n - 2 - offset.
-//
-// Since the original index always precedes the appended index,
-// we can repeatedly apply this transformation until i < |seed|,
-// at which point we can directly retrieve the character from the seed.
-//
-// This allows us to determine any character in the generated string
-// purely through index arithmetic, without constructing the string itself.
+// At step n, a character at offset within the reversed block
+// originates from index 2 * n - 2 - offset in the preceding string.
 let char_at(seed: str, index: usz): u8 {
   let bytes = seed.([]u8)
   let seed_len = len(bytes)
@@ -132,9 +85,8 @@ let char_at(seed: str, index: usz): u8 {
   return bytes[i]
 }
 
-// Simply iterate through the requested range of indices and retrieve
-// the corresponding characters from the seed, write them to the buffer
-// and return the resulting string representation of the buffer.
+// Retrieve the characters in the requested index range directly
+// into the supplied output buffer.
 let generate(
   buffer: []mut u8,
   seed: str,
@@ -159,7 +111,8 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
   let part1 = generate(buffer, seed, start, 0)
   std.io.println("Part 1: {}", part1)
 
-  // Reuse the same buffer, we printed it back previously anyways, safe to overwrite.
+  // Reuse the output buffer since the Part 1 result has already
+  // been printed.
 
   let part2 = generate(buffer, seed, start, 100000000000000)
   std.io.println("Part 2: {}", part2)

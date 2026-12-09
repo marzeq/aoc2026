@@ -1,6 +1,9 @@
 *
 !.gitignore
 !day*
+!notes
 !*.qk
 !*.txt
+!*.typ
+!*.pdf
 !README.md

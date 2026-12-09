@@ -1,56 +1,9 @@
 module day06
 
-// The input describes an undirected graph whose underlying structure
-// is a square Cartesian grid, but whose spatial information is lost.
-//
-// We can reconstruct the grid by exploiting the relationship between
-// shortest-path distances in the graph and Manhattan distances in
-// the underlying Cartesian coordinate system.
-//
-// First, we identify the four corners, which are the only nodes with
-// exactly two neighbours. We then choose two adjacent corners A and B
-// as reference points, assigning them coordinates (0, 0) and (extent, 0),
-// where extent is the shortest-path distance between them.
-//
-// Since movement along the grid is restricted to orthogonal directions,
-// the shortest-path distances from A and B to any point (x, y) are
-//
-// da = x + y
-// db = extent - x + y
-//
-// Subtracting the second equation from the first gives
-// da - db = 2x - extent
-// x = (da - db + extent) / 2.
-//
-// Adding the two equations gives
-// da + db = extent + 2y
-// y = (da + db - extent) / 2.
-//
-// Therefore, by performing BFS from both reference corners, we obtain
-// enough information to reconstruct the integer coordinates of every
-// light in the grid, without knowing its original orientation.
-//
-// Part 1:
-//
-// Conceptually normalise both coordinate axes to [-1, 1], placing
-// the centre at (0, 0). The centre is invariant under rotation and
-// reflection, so the arbitrary orientation of our reconstructed grid
-// does not matter.
-//
-// Part 2:
-//
-// Our reconstructed grid has the correct relative positions, but its
-// orientation and translation are arbitrary.
-//
-// A square grid has eight possible orientations: four rotations,
-// each with or without reflection. We can simply enumerate all eight
-// possibilities rather than derive the transformation algebraically.
-//
-// For each orientation, we calculate the translation necessary to align
-// the first reference light with its specified coordinates, then check
-// whether the other two reference lights also align.
-//
-// Once we find a valid transformation, we apply it to light 2026.
+// Reconstruct grid coordinates from shortest-path distances to two
+// adjacent corners. Locate the centre, then recover the absolute
+// orientation and translation using the three known light positions.
+// See notes/day06.pdf for the mathematical derivation.
 
 import (
   std.alloc
