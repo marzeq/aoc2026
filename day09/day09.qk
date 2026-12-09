@@ -1,0 +1,654 @@
+module day09
+
+// We can initially think of the problem as determining which of the
+// six possible trace shapes each damaged tile belongs to.
+//
+// The naive implementation would enumerate possible assignments of
+// shapes to damaged tiles and check whether their connections agree
+// with those of their neighbours. However, with n damaged tiles,
+// there are potentially 6^n such assignments.
+//
+// Instead of representing a tile by its shape, we can represent it
+// by the individual properties that determine its shape: whether
+// it has a connection in each of the four cardinal directions.
+//
+// For a tile at position (x, y), define four binary variables:
+//
+// N(x, y), E(x, y), S(x, y), W(x, y) ∈ {0, 1}.
+//
+// Since every trace connects in exactly two directions, we have
+//
+// N(x, y) + E(x, y) + S(x, y) + W(x, y) = 2.
+//
+// Furthermore, adjacent tiles must agree on whether a connection
+// exists between them:
+//
+// E(x, y) = W(x + 1, y),
+// S(x, y) = N(x, y + 1).
+//
+// For obstructions, all four variables are fixed to zero.
+// Connections extending beyond the grid boundaries are also zero,
+// and undamaged traces provide known values for their variables.
+//
+// We have therefore formulated the problem as a system of linear
+// equations Ax = b, where x_i ∈ {0, 1}.
+//
+// Part 1:
+//
+// Although we could approach this as a system of linear equations,
+// ordinary Gaussian elimination does not directly exploit the
+// restriction of our variables to the binary domain.
+//
+// Instead, we can use this restriction to deduce unknown variables
+// directly from individual equations.
+//
+// Consider a tile with p connections known to be present and u
+// connections whose values are still unknown. Substituting the
+// known values into its degree equation gives
+//
+// x_1 + x_2 + ... + x_u = 2 - p.
+//
+// Since each unknown variable is binary, we necessarily have
+//
+// 0 <= 2 - p <= u.
+//
+// If 2 - p = 0, every remaining variable must be zero.
+// If 2 - p = u, every remaining variable must be one.
+// If the inequality is violated, the system is inconsistent.
+//
+// Otherwise, the equation alone does not provide enough information
+// to determine any of its remaining variables.
+//
+// Whenever we determine a connection variable, the equality
+// constraints between neighbouring tiles allow us to determine
+// the corresponding variable in the adjacent tile.
+//
+// This may allow us to simplify another degree equation and deduce
+// further variables, which in turn may enable further deductions.
+//
+// We repeatedly apply these rules until no more variables can be
+// determined, reaching a fixed point of local constraint propagation.
+//
+// Since every deduction replaces an unknown variable with a known
+// value and never reverses an earlier deduction, this process is
+// guaranteed to terminate.
+//
+// A tile whose four variables have been determined can be mapped
+// back to its corresponding trace shape and included in the cost.
+//
+// Part 2:
+//
+// The additional requirement that all traces form a single connected
+// circuit introduces a global constraint that cannot be expressed
+// through the individual tile equations alone.
+//
+// We can interpret the board as an undirected graph, where each
+// non-obstruction tile is a vertex and each present connection
+// is an edge between two adjacent vertices.
+//
+// Our existing equations ensure that every vertex has degree two.
+// A finite undirected graph in which every vertex has degree two
+// consists of one or more disjoint cycles.
+//
+// Therefore, requiring all traces to form a single connected
+// circuit is equivalent to requiring the graph to contain exactly
+// one cycle visiting every vertex: a Hamiltonian cycle.
+//
+// During constraint propagation, consider the partial graph formed
+// by connections already known to be present.
+//
+// If two vertices belong to the same connected component, adding
+// another edge between them would create a cycle.
+//
+// However, once a cycle is formed, every vertex in that cycle
+// already has degree two. It is therefore impossible to connect
+// that cycle to any remaining vertices without violating the
+// degree constraints.
+//
+// Consequently, we can reject any assignment that creates a cycle
+// before its connected component contains every trace on the board.
+//
+// Similarly, if an unknown connection would close such a premature
+// cycle, we can immediately deduce that it must be absent.
+//
+// We use a disjoint-set data structure (union-find) to maintain the
+// connected components of the partial graph and their sizes,
+// allowing us to efficiently identify premature cycles.
+//
+// We alternate between local constraint propagation and cycle-based
+// deductions until neither can provide any further information.
+//
+// Unlike Part 1, we now need to determine every connection variable.
+// If propagation alone cannot resolve the remaining unknowns, we
+// choose an unknown variable and tentatively assign it a value.
+//
+// We then propagate the consequences of that assignment. If it
+// produces a contradiction, we restore the previous state and try
+// the other possible value.
+//
+// This gives us a backtracking search over binary assignments,
+// where constraint propagation and premature cycle detection
+// eliminate invalid branches before they are explored further.
+//
+// Once all variables have been determined without contradiction,
+// every vertex has degree two and no proper subset of the vertices
+// forms a closed cycle. The resulting graph must therefore be a
+// single closed circuit containing every trace on the board.
+
+import std.alloc
+import std.io
+
+let Tile = struct {
+  // North, East, South, West
+  // -1 = unknown, 0 = absent, 1 = present
+  connections: [4]i8,
+  obstruction: bool,
+}
+
+// A union-find node, storing its parent and the size of its
+// connected component when it is a root.
+let Component = struct {
+  parent: usz,
+  size: usz,
+}
+
+let parse_tile(ch: u8): Tile {
+  let connections: [4]i8 = match ch {
+    '|' => [1, 0, 1, 0],
+    '-' => [0, 1, 0, 1],
+    'F' => [0, 1, 1, 0],
+    '7' => [0, 0, 1, 1],
+    'L' => [1, 1, 0, 0],
+    'J' => [1, 0, 0, 1],
+    '#' => [0, 0, 0, 0],
+    _ => [-1, -1, -1, -1],
+  }
+
+  return .{
+    connections=connections,
+    obstruction=ch == '#',
+  }
+}
+
+// Propagate the degree constraint N + E + S + W = 2 by
+// determining whether all remaining unknown variables must
+// be zero or one.
+//
+// Return whether any variables changed and whether the
+// constraint remains satisfiable.
+let propagate(tile: *mut Tile): (bool, bool) {
+  if tile.obstruction {
+    return false, true
+  }
+
+  let mut present: i32 = 0
+  let mut unknown: i32 = 0
+
+  for connection in tile.connections {
+    if connection == 1 {
+      present += 1
+    } else if connection == -1 {
+      unknown += 1
+    }
+  }
+
+  let remaining = 2 - present
+
+  if remaining < 0 || remaining > unknown {
+    return false, false
+  }
+
+  if unknown == 0 {
+    return false, true
+  }
+
+  let value: i8 = if remaining == 0 {
+    0
+  } else if remaining == unknown {
+    1
+  } else {
+    return false, true
+  }
+
+  for d in 0..4 {
+    if tile.connections[d] == -1 {
+      tile.connections[d] = value
+    }
+  }
+
+  return true, true
+}
+
+// Propagate the equality constraint a = b between adjacent
+// tiles, rejecting conflicting known values.
+let unify(a, b: *mut i8): (bool, bool) {
+  if a.* == b.* {
+    return false, true
+  }
+
+  if a.* == -1 {
+    a.* = b.*
+    return true, true
+  }
+
+  if b.* == -1 {
+    b.* = a.*
+    return true, true
+  }
+
+  return false, false
+}
+
+// Repeatedly propagate degree and adjacency constraints
+// until a fixed point is reached or a contradiction is found.
+let propagate_all(tiles: []mut Tile, width, height: usz): bool {
+  let mut changed = true
+
+  for changed {
+    changed = false
+
+    for y in 0..height {
+      for x in 0..width {
+        let i = y * width + x
+        let tile = tiles[i].&mut
+
+        if x + 1 < width {
+          let updated, valid = unify(
+            tile.connections[1].&mut,
+            tiles[i + 1].connections[3].&mut
+          )
+
+          if !valid {
+            return false
+          }
+
+          changed = changed || updated
+        }
+
+        if y + 1 < height {
+          let updated, valid = unify(
+            tile.connections[2].&mut,
+            tiles[i + width].connections[0].&mut
+          )
+
+          if !valid {
+            return false
+          }
+
+          changed = changed || updated
+        }
+
+        let updated, valid = propagate(tile)
+
+        if !valid {
+          return false
+        }
+
+        changed = changed || updated
+      }
+    }
+  }
+
+  return true
+}
+
+// Find the representative of a connected component,
+// performing path compression by path halving.
+let find(components: []mut Component, mut i: usz): usz {
+  for components[i].parent != i {
+    components[i].parent = components[components[i].parent].parent
+
+    i = components[i].parent
+  }
+
+  return i
+}
+
+// Merge two connected components using union by size.
+// If both vertices already belong to the same component,
+// the edge closes a cycle, which is only valid if the
+// component contains every trace on the board.
+let connect(components: []mut Component, a, b, trace_count: usz): bool {
+  let mut ra = find(components, a)
+  let mut rb = find(components, b)
+
+  if ra == rb {
+    return components[ra].size == trace_count
+  }
+
+  if components[ra].size < components[rb].size {
+    let temp = ra
+    ra = rb
+    rb = temp
+  }
+
+  components[rb].parent = ra
+  components[ra].size += components[rb].size
+
+  return true
+}
+
+// Determine whether adding an edge would prematurely close
+// a cycle that excludes some of the remaining traces.
+let would_close_cycle(components: []mut Component, a, b, trace_count: usz): bool {
+  let ra = find(components, a)
+  let rb = find(components, b)
+
+  return ra == rb && components[ra].size < trace_count
+}
+
+// Reconstruct the connected components from all known present
+// connections, then eliminate unknown connections that would
+// prematurely close a cycle.
+let propagate_cycles(tiles: []mut Tile, components: []mut Component, width, height, trace_count: usz): (bool, bool) {
+  for i in 0..len(tiles) {
+    components[i] = .{ parent=i, size=1 }
+  }
+
+  for y in 0..height {
+    for x in 0..width {
+      let i = y * width + x
+
+      if tiles[i].obstruction {
+        continue
+      }
+
+      if x + 1 < width &&
+        tiles[i].connections[1] == 1 {
+        if !connect(components, i, i + 1, trace_count) {
+          return false, false
+        }
+      }
+
+      if y + 1 < height &&
+        tiles[i].connections[2] == 1 {
+        if !connect(components, i, i + width, trace_count) {
+          return false, false
+        }
+      }
+    }
+  }
+
+  let mut changed = false
+
+  for y in 0..height {
+    for x in 0..width {
+      let i = y * width + x
+
+      if tiles[i].obstruction {
+        continue
+      }
+
+      if x + 1 < width &&
+        tiles[i].connections[1] == -1 {
+        if would_close_cycle(components, i, i + 1, trace_count) {
+          tiles[i].connections[1] = 0
+          tiles[i + 1].connections[3] = 0
+          changed = true
+        }
+      }
+
+      if y + 1 < height &&
+        tiles[i].connections[2] == -1 {
+        if would_close_cycle(components, i, i + width, trace_count) {
+          tiles[i].connections[2] = 0
+          tiles[i + width].connections[0] = 0
+          changed = true
+        }
+      }
+    }
+  }
+
+  return changed, true
+}
+
+// Prefer branching on a variable belonging to the most
+// constrained unresolved tile, measured by its number of
+// remaining unknown connections.
+//
+// After propagation, an unresolved tile must have at least
+// two unknown connections, so we can stop searching once
+// we encounter such a tile.
+let propagate_connected(tiles: []mut Tile, components: []mut Component, width, height, trace_count: usz): bool {
+  for {
+    if !propagate_all(tiles, width, height) {
+      return false
+    }
+
+    let changed, valid = propagate_cycles(tiles, components, width, height, trace_count)
+
+    if !valid {
+      return false
+    }
+
+    if !changed {
+      return true
+    }
+  }
+
+  panic("unreachable")
+}
+
+// Prefer branching on a variable belonging to the most
+// constrained unresolved tile, measured by its number of
+// remaining unknown connections.
+//
+// After propagation, an unresolved tile must have at least
+// two unknown connections, so we can stop searching once
+// we encounter such a tile.
+let choose_connection(tiles: []Tile): (usz, usz, bool) {
+  let mut best_tile: usz = 0
+  let mut best_direction: usz = 0
+  let mut best_count: usz = 5
+
+  for i in 0..len(tiles) {
+    if tiles[i].obstruction {
+      continue
+    }
+
+    let mut unknown: usz = 0
+    let mut direction: usz = 0
+
+    for d in 0..4 {
+      if tiles[i].connections[d] == -1 {
+        unknown += 1
+        direction = d
+      }
+    }
+
+    if unknown > 0 && unknown < best_count {
+      best_tile = i
+      best_direction = direction
+      best_count = unknown
+
+      if unknown == 2 {
+        break
+      }
+    }
+  }
+
+  return best_tile, best_direction, best_count != 5
+}
+
+// Perform a recursive backtracking search over the remaining
+// binary variables, propagating constraints before branching.
+//
+// Preserve a snapshot of the current assignment so that failed
+// branches can be undone before trying alternative values.
+let search(
+  allocator: *mut dyn std.alloc.Allocator,
+  tiles: []mut Tile,
+  components: []mut Component,
+  width, height, trace_count: usz
+): bool {
+  if !propagate_connected(tiles, components, width, height, trace_count) {
+    return false
+  }
+
+  let i, d, found = choose_connection(tiles)
+
+  if !found {
+    return true
+  }
+
+  let snapshot, _ = std.alloc.allocate(Tile, allocator, len(tiles))
+
+  defer std.alloc.free(allocator, snapshot)
+
+  for j in 0..len(tiles) {
+    snapshot[j] = tiles[j]
+  }
+
+  let values: [2]i8 = [1, 0]
+
+  for value in values {
+    for j in 0..len(tiles) {
+      tiles[j] = snapshot[j]
+    }
+
+    tiles[i].connections[d] = value
+
+    if search(allocator, tiles, components, width, height, trace_count) {
+      return true
+    }
+  }
+
+  for j in 0..len(tiles) {
+    tiles[j] = snapshot[j]
+  }
+
+  return false
+}
+
+// Encode the four connection variables as a bitmask and map
+// the resulting trace shape to its base printing cost.
+//
+// Obstructions and partially determined traces contribute zero.
+let print_cost(tile: Tile): u64 {
+  if tile.obstruction {
+    return 0
+  }
+
+  let mut mask: u8 = 0
+
+  for d in 0..4 {
+    let connection = tile.connections[d]
+
+    if connection == -1 {
+      return 0
+    }
+
+    if connection == 1 {
+      mask |= 1 << d.(u8)
+    }
+  }
+
+  return match mask {
+    0b0101 => 2,  // |
+    0b1010 => 3,  // -
+    0b0110 => 5,  // F
+    0b1100 => 7,  // 7
+    0b0011 => 11, // L
+    0b1001 => 13, // J
+    _ => 0,
+  }
+}
+
+// 1-1 translation from the requirements described in English
+// in the problem statement to actual code.
+let total_cost(tiles: []Tile, width, height: usz): u64 {
+  let mut total: u64 = 0
+
+  for y in 0..height {
+    for x in 0..width {
+      let factor = (1 + y + 1000 * x).(u64)
+      total += print_cost(tiles[y * width + x]) * factor
+    }
+  }
+
+  return total
+}
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
+  let mut width: usz = 0
+
+  for ch in input {
+    if ch == '\n' || ch == '\r' {
+      break
+    }
+
+    width += 1
+  }
+
+  let mut count: usz = 0
+
+  for ch in input {
+    if ch != '\n' && ch != '\r' {
+      count += 1
+    }
+  }
+
+  let height = count / width
+
+  let tiles, _ = std.alloc.allocate(Tile, allocator, count)
+
+  defer std.alloc.free(allocator, tiles)
+
+  let mut index: usz = 0
+  let mut trace_count: usz = 0
+
+  for ch in input {
+    if ch == '\n' || ch == '\r' {
+      continue
+    }
+
+    tiles[index] = parse_tile(ch)
+    index += 1
+
+    if ch != '#' {
+      trace_count += 1
+    }
+  }
+
+  // Establish the boundary conditions of the system by fixing
+  // all connections extending outside the board to zero.
+  for y in 0..height {
+    for x in 0..width {
+      let tile = tiles[y * width + x].&mut
+
+      if y == 0 {
+        tile.connections[0] = 0
+      }
+
+      if x + 1 == width {
+        tile.connections[1] = 0
+      }
+
+      if y + 1 == height {
+        tile.connections[2] = 0
+      }
+
+      if x == 0 {
+        tile.connections[3] = 0
+      }
+    }
+  }
+
+  // Part 1 only requires the deductions obtainable through local
+  // constraint propagation, without making tentative assignments.
+  // The initial system is guaranteed to be consistent.
+  propagate_all(tiles, width, height)
+
+  std.io.println("Part 1: {}", total_cost(tiles, width, height))
+
+  // Continue from the partially determined assignment obtained
+  // in Part 1, now enforcing the single-circuit constraint and
+  // searching for a complete solution.
+  let components, _ = std.alloc.allocate(Component, allocator, count)
+
+  if !search(allocator, tiles, components, width, height, trace_count) {
+    panic("No solution")
+  }
+
+  std.io.println("Part 2: {}", total_cost(tiles, width, height))
+}
