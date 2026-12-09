@@ -1,17 +1,56 @@
 module day06
 
-// Reconstruct the underlying Cartesian grid from the undirected graph.
-// Choose two adjacent corners as reference points and use BFS distances
-// from both to derive the integer coordinates of every light.
+// The input describes an undirected graph whose underlying structure
+// is a square Cartesian grid, but whose spatial information is lost.
 //
-// Part 1: Conceptually normalise both coordinate axes to [-1, 1],
-// placing the centre at (0, 0). Therefore, the ID at (0, 0)
-// must be the solution after normalisation.
+// We can reconstruct the grid by exploiting the relationship between
+// shortest-path distances in the graph and Manhattan distances in
+// the underlying Cartesian coordinate system.
 //
-// Part 2: Test the eight possible grid orientations (four rotations
-// with and without reflection), then calculate a translation that
-// aligns the three reference lights with their specified coordinates.
-// Apply the resulting transformation to light 2026.
+// First, we identify the four corners, which are the only nodes with
+// exactly two neighbours. We then choose two adjacent corners A and B
+// as reference points, assigning them coordinates (0, 0) and (extent, 0),
+// where extent is the shortest-path distance between them.
+//
+// Since movement along the grid is restricted to orthogonal directions,
+// the shortest-path distances from A and B to any point (x, y) are
+//
+// da = x + y
+// db = extent - x + y
+//
+// Subtracting the second equation from the first gives
+// da - db = 2x - extent
+// x = (da - db + extent) / 2.
+//
+// Adding the two equations gives
+// da + db = extent + 2y
+// y = (da + db - extent) / 2.
+//
+// Therefore, by performing BFS from both reference corners, we obtain
+// enough information to reconstruct the integer coordinates of every
+// light in the grid, without knowing its original orientation.
+//
+// Part 1:
+//
+// Conceptually normalise both coordinate axes to [-1, 1], placing
+// the centre at (0, 0). The centre is invariant under rotation and
+// reflection, so the arbitrary orientation of our reconstructed grid
+// does not matter.
+//
+// Part 2:
+//
+// Our reconstructed grid has the correct relative positions, but its
+// orientation and translation are arbitrary.
+//
+// A square grid has eight possible orientations: four rotations,
+// each with or without reflection. We can simply enumerate all eight
+// possibilities rather than derive the transformation algebraically.
+//
+// For each orientation, we calculate the translation necessary to align
+// the first reference light with its specified coordinates, then check
+// whether the other two reference lights also align.
+//
+// Once we find a valid transformation, we apply it to light 2026.
 
 import (
   std.alloc
@@ -36,6 +75,9 @@ let Point = struct {
   y: i32,
 }
 
+// Apply an optional reflection across the y-axis,
+// followed by a rotation in multiples of 90 degrees.
+// Together, these operations cover all eight symmetries of a square.
 let orient(p: Point, rotation: usz, flip: bool): Point {
   let x = if flip { -p.x } else { p.x }
   let y = p.y
@@ -55,6 +97,8 @@ let orient(p: Point, rotation: usz, flip: bool): Point {
   return Point.{ x=y, y=-x }
 }
 
+// Compute shortest-path distances from the given reference node
+// to every reachable node with BFS.
 let bfs(
   allocator: *mut dyn std.alloc.Allocator,
   graph: *std.collections.DynamicArray(Node),

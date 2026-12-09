@@ -1,9 +1,73 @@
 module day02
 
+// Since the waypoints repeat in a cycle of six colours, we do not
+// need to represent the entire sequence of waypoints or simulate
+// the robot's movement one waypoint at a time.
+//
+// Instead, we assign each colour an integer position within the cycle:
+//
+// r = 0, o = 1, y = 2, g = 3, b = 4, v = 5.
+//
+// Given the current position p and the target colour position c,
+// the forward distance between them would ordinarily be
+//
+// distance = (c - p) mod 6.
+//
+// However, the robot must always move to the next occurrence of
+// the requested colour, even if it is already at that colour.
+// Therefore, a distance of zero must instead correspond to six.
+//
+// We can express this directly by shifting the modulo operation
+// so that its result lies in [1, 6] rather than [0, 5]:
+//
+// distance = (c - p - 1) mod 6 + 1.
+//
+// Adding 12 inside the modulo does not change the result, but
+// ensures that the intermediate value remains non-negative:
+//
+// distance = (c + 11 - p) mod 6 + 1.
+//
+// Part 1:
+//
+// Iterate through the instructions, calculating the distance of
+// each transition directly and accumulating the total distance.
+// We also count the occurrences of each colour for Part 2.
+//
+// Part 2:
+//
+// The naive implementation would repeatedly examine the remaining
+// instructions, select the colour producing the greatest distance,
+// and construct or execute the rearranged program one step at a time.
+//
+// However, the greatest possible distance is six, which is achieved
+// by moving to another waypoint of the current colour. Therefore,
+// the greedy strategy always exhausts all remaining instructions
+// of the current colour before moving to a different colour.
+//
+// Once those instructions are exhausted, the next greatest distance
+// is achieved by choosing the nearest available colour preceding
+// the current colour in the cycle.
+//
+// Starting from red, this means that the greedy strategy necessarily
+// processes colours in reverse cyclic order:
+//
+// r, v, b, g, y, o.
+//
+// Since all instructions of the same colour are processed together,
+// we only need their counts, not their original positions.
+//
+// Given m occurrences of a colour, we calculate the distance to
+// its first occurrence normally. Each of the remaining m - 1
+// occurrences contributes exactly six additional units of distance.
+//
+// This allows us to calculate the total distance of the rearranged
+// program without actually constructing or executing it.
+
 import std.alloc
 import std.collections
 import std.io
 
+// Map each colour to its position within the repeating waypoint cycle.
 let color_position(color: u8): u8 =
   match color {
     'r' => 0,
@@ -15,16 +79,21 @@ let color_position(color: u8): u8 =
     _ => panic("Invalid color"),
   }
 
+// Calculate the strictly positive forward distance between two
+// positions in the repeating waypoint cycle.
+let distance_took(color_pos: u8, position: u8): u64 =
+  ((color_pos + 11 - position) % 6 + 1).(u64)
+
 pub let solve(_: *mut dyn std.alloc.Allocator, input: str): void {
   let mut position: u8 = 0
   let mut distance: u64 = 0
   let mut counts: [6]u64 = [0; 6]
 
+  // Calculate the distance travelled by the original program,
+  // simultaneously collecting colour frequencies for Part 2.
   for color in input {
     let color_pos = color_position(color)
-    let distance_took = (color_pos + 11 - position) % 6 + 1
-
-    distance += distance_took.(u64)
+    distance += distance_took(color_pos, position)
     position = color_pos
     counts[color_pos] += 1
   }
@@ -34,6 +103,8 @@ pub let solve(_: *mut dyn std.alloc.Allocator, input: str): void {
   position = 0
   distance = 0
 
+  // Process each colour as a group in the order dictated by
+  // the greedy strategy, skipping colours with no occurrences.
   let iterator: [6]u8 = [0, 5, 4, 3, 2, 1]
 
   for color_pos in iterator {
@@ -43,9 +114,7 @@ pub let solve(_: *mut dyn std.alloc.Allocator, input: str): void {
       continue
     }
 
-    let distance_took = (color_pos + 11 - position) % 6 + 1
-
-    distance += distance_took.(u64) + (count - 1) * 6
+    distance += distance_took(color_pos, position) + (count - 1) * 6
     position = color_pos
   }
 

@@ -1,5 +1,28 @@
 module day01
 
+// Both parts require us to determine how frequently each ID occurs,
+// so we first construct a frequency map associating each distinct
+// ID with its number of occurrences in the input.
+//
+// A straightforward implementation would then sort all distinct IDs
+// by their frequencies and select the first or last three entries.
+//
+// However, since we only need the three most and least frequent IDs,
+// sorting the entire collection is unnecessary.
+//
+// Instead, we maintain a sorted array of three entries and iterate
+// through the frequency map. Whenever an entry ranks higher than
+// one of the existing candidates, we shift the subsequent entries
+// down and insert it at the appropriate position, discarding the
+// entry that falls outside the array.
+//
+// This is essentially a partial insertion sort in which we only
+// retain the three entries relevant to the result.
+//
+// Since the array has a fixed size, each insertion takes constant
+// time. Finding the three most or least frequent IDs therefore
+// requires only a linear traversal of the frequency map.
+
 import std.alloc
 import std.collections
 import std.io
@@ -26,13 +49,15 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
     map.insert(number, to_insert)
   }
   
+  // Maintain the three most frequent IDs in descending order of
+  // frequency, storing each entry as an [ID, frequency] pair.
   let mut top_3: [3][2]u64 = [[0, 0], [0, 0], [0, 0]]
 
   for key, value in map {
     let mut i: u64 = 0
     for i < 3 {
       if value > top_3[i][1] {
-        // shift down
+        // Shift subsequent entries down to make room for the new entry.
         for j in (i + 1)..3 @reversed {
           top_3[j] = top_3[j - 1]
         }
@@ -51,13 +76,16 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
 
   std.io.println("Part 1: {}", product)
 
+  // Maintain the three least frequent IDs in ascending order of
+  // frequency. A frequency of zero indicates an unoccupied entry,
+  // since every ID in the frequency map occurs at least once.
   let mut bottom_3: [3][2]u64 = [[0, 0], [0, 0], [0, 0]]
 
   for key, value in map {
     let mut i: u64 = 0
     for i < 3 {
       if value < bottom_3[i][1] || bottom_3[i][1] == 0 {
-        // shift down
+        // Shift subsequent entries down to make room for the new entry.
         for j in (i + 1)..3 @reversed {
           bottom_3[j] = bottom_3[j - 1]
         }

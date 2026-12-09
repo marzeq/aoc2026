@@ -1,5 +1,45 @@
 module day07
 
+// The problem essentially comes down to solving a system of linear equations.
+//
+// Instead of following the location instructions one by one and recursively
+// resolving dependencies between locations, we can treat every location as
+// an unknown variable and every instruction as a linear equation relating
+// one or more of these variables.
+//
+// There are three types of instructions:
+//
+// Absolute: P is at V
+//   P = V
+//
+// Relative: P is V from A
+//   P = A + V
+//   P - A = V
+//
+// Between: P is between A and B
+//   P = (A + B) / 2
+//   2P - A - B = 0
+//
+// Since every instruction can be expressed as a linear equation, we can
+// represent the entire input as a system of linear equations.
+//
+// Furthermore, since the equations for the x and y coordinates have
+// identical coefficients and differ only in their right-hand sides,
+// we can solve both systems simultaneously using a single augmented matrix.
+//
+// Given n distinct locations and m instructions, we construct an
+// m x (n + 2) matrix, where each row corresponds to an instruction,
+// the first n columns correspond to the coefficients of the unknown
+// locations, and the last two columns contain the x and y constants.
+//
+// Once we have constructed the matrix, the problem reduces to performing
+// Gauss-Jordan elimination and extracting the coordinates of the
+// requested locations from the resulting matrix.
+//
+// Note that the entire system does not necessarily have a unique solution,
+// since the input may contain unrelated and underdetermined locations.
+// We only need the coordinates of SHOVEL and X to be uniquely determined.
+
 import std.alloc
 import std.collections
 import std.io
@@ -34,6 +74,8 @@ let round(value: f64): i32 =
     (value + 0.5).(i32)
   }
 
+// A dense matrix stored in a contiguous, row-major buffer,
+// with basic operations required for Gaussian elimination.
 let Matrix = struct {
   data: []mut f64
   rows: usz
@@ -121,6 +163,8 @@ let parse(allocator: *mut dyn std.alloc.Allocator, input: str) {
   return entries.as_slice()
 }
 
+// Retrieve the column index assigned to a location,
+// or assign it the next available index if it has not been encountered yet.
 let index_of(indices: *mut IndicesMap, name: str): usz {
   let index, found = indices.get(name)
   if found {
@@ -133,6 +177,8 @@ let index_of(indices: *mut IndicesMap, name: str): usz {
   return index
 }
 
+// Assign a unique column index to every location appearing in the input,
+// including locations that are only referenced by other instructions.
 let build_indices(
   allocator: *mut dyn std.alloc.Allocator,
   entries: []Entry
@@ -157,6 +203,11 @@ let build_indices(
   return indices
 }
 
+// Construct the augmented matrix by translating each instruction
+// into its corresponding linear equation, as derived above.
+//
+// Use addition rather than assignment when setting coefficients,
+// since multiple terms of an equation may refer to the same location.
 let build_matrix(
   allocator: *mut dyn std.alloc.Allocator,
   entries: []Entry,
@@ -197,6 +248,7 @@ let build_matrix(
   return matrix
 }
 
+// Typical Gauss-Jordan elimination algorithm, with partial pivoting.
 let eliminate(matrix: *mut Matrix): void {
   let n = matrix.cols - 2
   let mut pivot_row: usz = 0
@@ -250,6 +302,15 @@ let eliminate(matrix: *mut Matrix): void {
   }
 }
 
+// Find a row in the reduced matrix in which the requested location
+// is the only remaining variable with a non-zero coefficient.
+//
+// Such a row determines the location independently of any free variables.
+// Divide both right-hand sides by the remaining coefficient to obtain
+// the coordinates, rounding to compensate for floating-point inaccuracies.
+//
+// Assuming the system is consistent, if no such row exists,
+// the requested location cannot be uniquely determined.
 let extract(matrix: *mut Matrix, indices: IndicesMap, name: str): Vec2 {
   let index, found = indices.get(name)
   if !found {

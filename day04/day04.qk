@@ -1,10 +1,52 @@
 module day04
 
+// The problem essentially comes down to finding the shortest period
+// of a string containing partially unknown characters.
+//
+// The naive implementation would enumerate all possible instruction
+// sequences of increasing length, repeat each sequence until the
+// desired barcode length is reached, and check whether the resulting
+// barcode matches all known colours.
+//
+// However, since there are six possible colours, there are 6^k
+// possible instruction sequences of length k.
+//
+// We can eliminate this combinatorial search by noticing that we
+// do not actually need to construct an instruction sequence.
+// We only need to determine whether a valid sequence of length k
+// can exist.
+//
+// Given an instruction sequence of length k, the colour at any
+// barcode index j is determined by the instruction at index j % k.
+//
+// Therefore, all barcode positions with the same remainder modulo k
+// must be produced by the same instruction and consequently must
+// have the same colour, ignoring unknown colours.
+//
+// For each instruction index i, we can directly examine the positions
+// i, i + k, i + 2k, ... in the original barcode.
+//
+// If all known colours at these positions agree, the corresponding
+// instruction is valid. If there are no known colours, we can choose
+// any colour for that instruction.
+//
+// A candidate period k is valid if this property holds for every
+// instruction index in the range [0, k).
+//
+// By testing candidate periods in ascending order, the first valid
+// period is guaranteed to be the shortest possible instruction sequence.
+//
+// This reduces the problem from enumerating exponentially many
+// instruction sequences to checking at most n candidate periods,
+// each requiring at most n character inspections.
+
 import std.alloc
 import std.collections
 import std.strings
 import std.io
 
+// Implement the ideas described above to determine the shortest
+// instruction sequence that can produce the given barcode.
 let shortest_instructions(line: str): usz {
   for k in 1..len(line) + 1 {
     let mut valid = true
@@ -42,6 +84,8 @@ let shortest_instructions(line: str): usz {
 pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
   let lines, _ = input.split_da(allocator, "\n")
 
+  // Interpret each line as a separate barcode and sum the results,
+  // just as Part 1 prescribed.
   let mut total: usz = 0
 
   for line in lines {
@@ -50,6 +94,8 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
 
   std.io.println("Part 1: {}", total)
 
+  // Plot twist! It's actually a single barcode, just split across multiple lines.
+  // We simply join the lines together and treat it as a single barcode.
   let mut line = std.strings.StringBuilder.init(allocator)
 
   for l in lines {

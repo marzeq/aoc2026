@@ -1,5 +1,32 @@
 module day05
 
+// We can model the microwave as a state machine, where each displayed
+// value represents a state and each button represents a transition
+// from one state to another.
+//
+// The naive implementation would perform a brute-force search through
+// all possible sequences of button presses, starting from state 0,
+// collecting the distinct values encountered along the way.
+//
+// However, many different sequences of button presses lead to the
+// same state. Since the result of pressing a button depends only on
+// the currently displayed value, and not on how we arrived at it,
+// exploring subsequent button presses from the same state multiple
+// times would produce identical results.
+//
+// Instead of exploring the tree of all possible button sequences,
+// we can therefore treat the state machine as an implicit directed
+// graph and explore each distinct reachable state only once.
+//
+// We use breadth-first search to traverse this graph, maintaining
+// a set of previously encountered states. Since BFS explores states
+// in order of increasing distance from the initial state, the first
+// time we encounter a state is guaranteed to be through a sequence
+// with the minimum number of button presses.
+//
+// Consequently, discarding previously encountered states does not
+// cause us to miss any values reachable within the press limit.
+
 import std.alloc
 import std.collections
 import std.io
@@ -24,6 +51,7 @@ let Operation = union(@auto) {
     }
 }
 
+// Apply the state machine transition corresponding to the given operation
 let apply(mut value: usz, op: Operation): usz {
   match op {
     .Append(number) => {
@@ -35,6 +63,7 @@ let apply(mut value: usz, op: Operation): usz {
     .Divide(number) => {
       return value / number
     },
+    // Avoid convering to and from strings for the replace operation
     .Replace(old, new) => {
       if value == 0 {
         return if old == 0 { new } else { 0 }
@@ -105,13 +134,11 @@ let get_operations(allocator: *mut dyn std.alloc.Allocator, mut line: str): []Op
     let end, found = line.find("]")
     assert(found, "Invalid line, found no ] despite len(line) > 0.")
 
-    // get everything between the brackets
     let op_str = line[start + 1:end]
     let op = parse_op(op_str)
 
     da.append(op)
 
-    // remove the operation from the line
     line = line[end + 1:]
   }
 
@@ -132,6 +159,8 @@ let to_octal(mut n: usz): usz {
   return result
 }
 
+// Perform BFS over the implicit state graph, generating outgoing
+// transitions on demand by applying each operation.
 let search(
   allocator: *mut dyn std.alloc.Allocator,
   operations: []Operation,
@@ -180,7 +209,14 @@ let search(
 pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
   let operations = get_operations(allocator, input.trim())
 
-  let p1 = search(allocator, operations, 3, ~(0.(usz))) // ~(0.(usz)) yields maximum value for usz
+  // Restrict the displayed value but not the search depth.
+  // ~(0.(usz)) yields maximum value for usz, so in practice it's unbounded.
+  let p1 = search(allocator, operations, 3, ~(0.(usz))) // 
+
+  // Restrict the search depth but not the displayed value.
+  // Since there are at most 10000 distinct states, any reachable state
+  // must be reachable through a shortest path of at most 9999 transitions.
+  // A press limit of 10000 is therefore sufficient to exhaust the state space.
   let p2 = search(allocator, operations, 10000, 9999)
 
   std.io.println("Part 1: {}", p1)

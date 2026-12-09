@@ -1,5 +1,49 @@
 module day03
 
+// The naive implementation would enumerate all combinations of four
+// trees and determine whether their positions form a square.
+//
+// However, a square is completely determined by one of its vertices
+// and a vector describing one of its sides. The remaining vertices
+// can be derived directly using the geometric properties of a square.
+//
+// Given a starting vertex P = (x, y) and a side vector V = (dx, dy),
+// we can obtain a perpendicular vector of equal length by rotating
+// V by 90 degrees:
+//
+// W = (-dy, dx).
+//
+// Since adjacent sides of a square are perpendicular and have equal
+// lengths, the four vertices of the square must be
+//
+// P         = (x,           y)
+// P + V     = (x + dx,      y + dy)
+// P + W     = (x - dy,      y + dx)
+// P + V + W = (x + dx - dy, y + dx + dy).
+//
+// Therefore, instead of searching for arbitrary combinations of trees,
+// we can iterate through possible starting vertices and side vectors,
+// and directly check whether the other three required trees exist.
+//
+// To avoid counting the same square multiple times, we restrict the
+// side vector to dx > 0 and dy >= 0. With the y-axis pointing downwards,
+// both V and W then point downwards or horizontally, making P the
+// uppermost vertex of the square (the upper-left vertex in the
+// grid-aligned case).
+//
+// Every square has exactly one such representation, so no additional
+// deduplication is necessary.
+//
+// We can further restrict the possible values of dx and dy using the
+// grid boundaries, ensuring that all four derived vertices lie within
+// the grid before attempting to access them.
+//
+// Part 1 only considers grid-aligned squares, corresponding to dy = 0.
+// Part 2 also considers rotated squares, corresponding to dy > 0.
+//
+// Since both types of squares can be described using the same geometric
+// construction, we can count them simultaneously in a single traversal.
+
 import std.alloc
 import std.collections
 import std.io
@@ -20,15 +64,24 @@ pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
         continue
       }
 
+      // Both the rightward and downward displacements of the square
+      // must remain within the grid.
       let max_dx = min(width - x, height - y)
 
       for dx in 1..max_dx {
+        // The perpendicular side extends dy positions to the left,
+        // while the opposite vertex extends dx + dy positions downwards.
+        // Restrict dy accordingly to keep both vertices within the grid.
         let max_dy = min(x + 1, height - y - dx)
 
         for dy in 0..max_dy {
+          // The starting vertex is already known to contain a tree.
+          // Check the remaining three vertices derived from V and W.
           if grid[y + dy][x + dx] == '#' &&
              grid[y + dx][x - dy] == '#' &&
              grid[y + dy + dx][x + dx - dy] == '#' {
+            // A horizontal side vector produces a grid-aligned square;
+            // otherwise, the square is rotated.
             if dy == 0 {
               squares += 1
             } else {

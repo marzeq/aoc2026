@@ -1,15 +1,8 @@
 module day08
 
 // This is a very interesting problem, and it comes down to index
-// manipulation instead of string manipulation. There is some
-// interesting mathematics involved, so I made sure to explain
-// it throughly in the comments. The naive implementation is very simple,
-// I trust you can implement it yourself just from the context I gave.
-
-import std.alloc
-import std.io
-import std.strings
-
+// manipulation instead of string manipulation.
+//
 // In the naive implementation, at each step n, we append a reversed
 // substring of length n to the existing string.
 //
@@ -32,10 +25,13 @@ import std.strings
 // These properties allow us to locate any appended character and
 // determine its position within its block without constructing the string.
 
+
+import std.alloc
+import std.io
+import std.strings
+
 // Equivalent to n * (n + 1) / 2, but divide the even factor before
 // multiplication to avoid unnecessary intermediate overflow.
-
-// Equivalent to n * (n + 1) / 2
 let sum_integers(n: usz) {
   let is_odd = n & 1
   let a = n >> (1 - is_odd)
