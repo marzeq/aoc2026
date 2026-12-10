@@ -1,0 +1,512 @@
+module day10
+
+// Part 1 can be solved independently for each robot using BFS.
+//
+// For part 2, we instead consider the Cartesian product of the
+// individual mazes. A state consists of the positions of all robots,
+// and each edge corresponds to broadcasting one of the four movement
+// instructions. BFS on this graph would yield an optimal solution,
+// but the number of states grows exponentially with the number of
+// robots.
+//
+// To avoid exploring the entire product graph, we use IDA* with
+// overlapping pattern databases as the heuristic.
+//
+// Consider a subset of robots and ignore all robots outside that
+// subset. Any instruction sequence solving the original problem
+// must also solve this relaxed problem. Thus, the exact shortest
+// distance in the reduced product graph is a lower bound on the
+// shortest distance in the full product graph.
+//
+// We precompute these distances for every triplet of robots using
+// reverse BFS from their joint goal state. The maximum of the
+// distances over all triplets gives an admissible heuristic which
+// accounts for conflicting movement requirements between robots.
+//
+// The heuristic is also consistent: a single broadcast instruction
+// induces a transition in every reduced product graph, so none of
+// their shortest-path distances can decrease by more than one.
+// Taking the maximum preserves this property.
+//
+// IDA* performs successive depth-first searches with increasing
+// bounds on g + h, where g is the number of instructions already
+// issued and h is the heuristic estimate. Each subsequent bound is
+// the smallest value of g + h that exceeded the previous bound.
+// Admissibility ensures that the first solution found is optimal.
+//
+// For groups of at most three robots, we can construct the entire
+// product graph's distance table directly, eliminating the need
+// for heuristic search.
+
+import std.alloc
+import std.collections
+import std.io
+
+let INF: usz = ~0.(usz)
+
+let Maze = struct {
+  size: usz,
+  start: usz,
+  goal: usz,
+  moves: []usz,
+}
+
+let step(pos: usz, stride: usz, dir: usz): usz = 
+  if dir == 0 { pos - stride }
+  else if dir == 1 { pos + stride }
+  else if dir == 2 { pos - 1 }
+  else { pos + 1 }
+
+// Assign consecutive identifiers to all reachable tiles and
+// precompute the four outgoing transitions for each tile.
+// Blocked movements are represented by self-loops.
+let build_maze(
+  allocator: *mut dyn std.alloc.Allocator,
+  grid: str,
+  stride: usz,
+  start: usz,
+): Maze {
+  let ids, _ = std.alloc.allocate(usz, allocator, len(grid))
+  ids.fill(INF)
+
+  let mut tiles = std.collections.DynamicArray(usz).init(allocator)
+
+  ids[start] = 0
+  tiles.append(start)
+
+  let mut goal = INF
+  let mut head: usz = 0
+
+  for head < tiles.count {
+    let pos = tiles.get(head)
+
+    if grid[pos] == 'S' {
+      goal = head
+    }
+
+    for let mut d: usz = 0; d < 4; d += 1 {
+      let next = step(pos, stride, d)
+
+      if grid[next] == '#' || ids[next] != INF {
+        continue
+      }
+
+      ids[next] = tiles.count
+      tiles.append(next)
+    }
+
+    head += 1
+  }
+
+  assert(goal != INF)
+
+  let size = tiles.count
+  let moves, _ = std.alloc.allocate(usz, allocator, size * 4)
+
+  for let mut p: usz = 0; p < size; p += 1 {
+    for let mut d: usz = 0; d < 4; d += 1 {
+      let next = step(tiles.get(p), stride, d)
+
+      moves[p * 4 + d] = if grid[next] == '#' {
+        p
+      } else {
+        ids[next]
+      }
+    }
+  }
+
+  return .{
+    size = size,
+    start = 0,
+    goal = goal,
+    moves = moves,
+  }
+}
+
+let Pattern = struct {
+  robots: []usz,
+  strides: []usz,
+  distances: []usz,
+
+  let lookup(self, state: []usz): usz {
+    let mut index: usz = 0
+
+    for let mut i: usz = 0; i < len(self.robots); i += 1 {
+      index += state[self.robots[i]] * self.strides[i]
+    }
+
+    return self.distances[index]
+  }
+}
+
+// Broadcast transitions are not necessarily invertible by issuing
+// the opposite instruction.
+//
+// Under a fixed direction, a tile has at most two predecessors:
+//   1. Itself, if movement in that direction is blocked.
+//   2. The adjacent tile in the opposite direction, if traversable.
+//
+// The choice parameter selects one of these two possibilities.
+let predecessor(maze: Maze, pos: usz, dir: usz, choice: usz): usz {
+  if choice == 0 {
+    if maze.moves[pos * 4 + dir] == pos {
+      return pos
+    }
+
+    return INF
+  }
+
+  let prev = maze.moves[pos * 4 + (dir ^ 1)]
+
+  if prev != pos {
+    return prev
+  }
+
+  return INF
+}
+
+// Compute exact distances to the joint goal in a reduced product
+// graph by traversing its edges in reverse.
+//
+// States are encoded as mixed-radix integers, with each radix
+// equal to the number of reachable tiles in the corresponding maze.
+// This allows distances to be stored in a flat array rather than
+// a hash map.
+let build_pdb(
+  allocator: *mut dyn std.alloc.Allocator,
+  mazes: []Maze,
+  robots: []usz,
+): Pattern {
+  let k = len(robots)
+
+  let indices, _ = std.alloc.allocate(usz, allocator, k)
+  let strides, _ = std.alloc.allocate(usz, allocator, k)
+  let positions, _ = std.alloc.allocate(usz, allocator, k)
+
+  let mut size: usz = 1
+  let mut goal: usz = 0
+
+  for let mut i: usz = 0; i < k; i += 1 {
+    indices[i] = robots[i]
+
+    let maze = mazes[robots[i]]
+
+    strides[i] = size
+    goal += maze.goal * size
+    size *= maze.size
+  }
+
+  let distances, _ = std.alloc.allocate(usz, allocator, size)
+  distances.fill(INF)
+  distances[goal] = 0
+
+  let mut queue = std.collections.DynamicArray(usz).init(allocator)
+  queue.append(goal)
+
+  let mut head: usz = 0
+
+  // Each robot has at most two predecessors under a fixed instruction.
+  // The joint predecessor set is their Cartesian product, which we
+  // enumerate using a k-bit mask.
+  let mut combinations: usz = 1
+
+  for let mut i: usz = 0; i < k; i += 1 {
+    combinations *= 2
+  }
+
+  for head < queue.count {
+    let index = queue.get(head)
+    head += 1
+
+    // Decode the mixed-radix state.
+    for let mut i: usz = 0; i < k; i += 1 {
+      let maze = mazes[indices[i]]
+      positions[i] = (index / strides[i]) % maze.size
+    }
+
+    let dist = distances[index] + 1
+
+    for let mut d: usz = 0; d < 4; d += 1 {
+      for let mut mask: usz = 0; mask < combinations; mask += 1 {
+        let mut prev: usz = 0
+        let mut valid = true
+
+        for let mut i: usz = 0; i < k; i += 1 {
+          let maze = mazes[indices[i]]
+          let choice = (mask >> i) & 1
+
+          let pos = predecessor(maze, positions[i], d, choice)
+
+          if pos == INF {
+            valid = false
+            break
+          }
+
+          prev += pos * strides[i]
+        }
+
+        if !valid {
+          continue
+        }
+
+        if distances[prev] != INF {
+          continue
+        }
+
+        distances[prev] = dist
+        queue.append(prev)
+      }
+    }
+  }
+
+  return .{
+    robots = indices,
+    strides = strides,
+    distances = distances,
+  }
+}
+
+let heuristic(patterns: []Pattern, state: []usz): usz {
+  let mut h: usz = 0
+
+  for pattern in patterns {
+    let d = pattern.lookup(state)
+
+    if d > h {
+      h = d
+    }
+  }
+
+  return h
+}
+
+let Search = struct {
+  allocator: *mut dyn std.alloc.Allocator,
+  mazes: []Maze,
+  patterns: []Pattern,
+  seen: std.collections.HashMap([]usz, usz),
+  buffers: std.collections.DynamicArray([]mut usz),
+  answer: usz,
+
+  // Reuse one state buffer per recursion depth. Deeper recursive
+  // calls use separate buffers, preserving their ancestors' states
+  // without allocating memory for every explored transition.
+  let buffer(*mut self, depth: usz): []mut usz {
+    for self.buffers.count <= depth {
+      let memory, _ = std.alloc.allocate(usz, self.allocator, len(self.mazes))
+
+      self.buffers.append(memory)
+    }
+
+    return self.buffers.get(depth)
+  }
+
+  let dfs(*mut self, state: []usz, g: usz, bound: usz): usz {
+    let h = heuristic(self.patterns, state)
+
+    if h == INF {
+      return INF
+    }
+
+    let f = g + h
+
+    if f > bound {
+      return f
+    }
+
+    // Every robot belongs to at least one pattern, so all pattern
+    // distances are zero if every robot is at its goal.
+    if h == 0 {
+      self.answer = g
+      return 0
+    }
+
+    // Within a fixed search bound, reaching the same state with a
+    // greater or equal path cost cannot improve upon an earlier visit.
+    // Revisit the state only if we have found a shorter path to it.
+    let previous, found = self.seen.get(state)
+
+    if found {
+      if previous <= g {
+        return INF
+      }
+
+      let ptr = self.seen.get_ptr(state)
+      ptr.* = g
+    } else {
+      // Store an independent copy of the state, since the recursion
+      // buffers are mutable and reused throughout the search.
+      let key, _ = std.alloc.allocate(usz, self.allocator, len(state))
+
+      for let mut i: usz = 0; i < len(state); i += 1 {
+        key[i] = state[i]
+      }
+
+      self.seen.insert(key, g)
+    }
+
+    let next = self.buffer(g)
+    let mut minimum = INF
+
+    for let mut d: usz = 0; d < 4; d += 1 {
+      let mut changed = false
+
+      for let mut i: usz = 0; i < len(state); i += 1 {
+        next[i] = self.mazes[i].moves[state[i] * 4 + d]
+
+        if next[i] != state[i] {
+          changed = true
+        }
+      }
+
+      // An instruction that leaves every robot stationary cannot
+      // occur in a shortest solution.
+      if !changed {
+        continue
+      }
+
+      let result = self.dfs(next, g + 1, bound)
+
+      if result == 0 {
+        return 0
+      }
+
+      if result < minimum {
+        minimum = result
+      }
+    }
+
+    return minimum
+  }
+}
+
+let ida_star(
+  allocator: *mut dyn std.alloc.Allocator,
+  mazes: []Maze,
+  patterns: []Pattern,
+  start: []usz,
+): usz {
+  let mut search: Search = .{
+    allocator = allocator,
+    mazes = mazes,
+    patterns = patterns,
+    seen = std.collections.HashMap([]usz, usz).init(allocator),
+    buffers = std.collections.DynamicArray([]mut usz).init(allocator),
+    answer = 0,
+  }
+
+  let mut bound = heuristic(patterns, start)
+
+  for {
+    assert(bound != INF)
+
+    let result = search.dfs(start, 0, bound)
+
+    if result == 0 {
+      return search.answer
+    }
+
+    // Visits from previous iterations cannot be used for pruning,
+    // since the increased bound may permit previously excluded paths.
+    search.seen.clear()
+    bound = result
+  }
+
+  panic("No solution")
+}
+
+let solve_region(allocator: *mut dyn std.alloc.Allocator, grid: str): (usz, usz) {
+  let newline, ok = grid.find("\n")
+  assert(ok)
+
+  let stride = newline + 1
+
+  let mut mazes = std.collections.DynamicArray(Maze).init(allocator)
+
+  for tile, pos in grid.([]u8).enumerate() {
+    if tile == '@' {
+      mazes.append(build_maze(allocator, grid, stride, pos))
+    }
+  }
+
+  let n = mazes.count
+  let maze_slice = mazes.as_slice()
+
+  let start, _ = std.alloc.allocate(usz, allocator, n)
+
+  for let mut i: usz = 0; i < n; i += 1 {
+    start[i] = mazes.get(i).start
+  }
+
+  // Part 1: independent singleton pattern databases.
+  let mut part1: usz = 0
+
+  for let mut i: usz = 0; i < n; i += 1 {
+    let robots: []usz = [i];
+
+    let pattern = build_pdb( allocator, maze_slice, robots)
+
+    let distance = pattern.lookup(start)
+    assert(distance != INF)
+
+    part1 += distance
+  }
+
+  if n <= 1 {
+    return part1, part1
+  }
+
+  // Part 2: for small groups, the full PDB is exact.
+  if n <= 3 {
+    let robots, _ = std.alloc.allocate(usz, allocator, n)
+
+    for let mut i: usz = 0; i < n; i += 1 {
+      robots[i] = i
+    }
+
+    let pattern = build_pdb(allocator, maze_slice, robots)
+
+    let part2 = pattern.lookup(start)
+    assert(part2 != INF)
+
+    return part1, part2
+  }
+
+  // Part 2: overlapping triplet pattern databases.
+  let mut patterns = std.collections.DynamicArray(Pattern).init(allocator)
+
+  for let mut a: usz = 0; a < n; a += 1 {
+    for let mut b: usz = a + 1; b < n; b += 1 {
+      for let mut c: usz = b + 1; c < n; c += 1 {
+        let robots: []usz = [a, b, c]
+
+        patterns.append(build_pdb(allocator, maze_slice, robots))
+      }
+    }
+  }
+
+  let part2 = ida_star(allocator, maze_slice, patterns.as_slice(), start)
+
+  return part1, part2
+}
+
+pub let solve(allocator: *mut dyn std.alloc.Allocator, input: str): void {
+  let regions, _ = input.split_da(allocator, "\n\n")
+
+  let mut part1: usz = 1
+  let mut part2: usz = 1
+
+  for region in regions {
+    if len(region) == 0 {
+      continue
+    }
+
+    let a, b = solve_region(allocator, region)
+
+    part1 *= a
+    part2 *= b
+  }
+
+  std.io.println("Part 1: {}", part1)
+  std.io.println("Part 2: {}", part2)
+}
